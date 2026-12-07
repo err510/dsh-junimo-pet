@@ -1217,15 +1217,22 @@ window.__ModuleLoader__.load({
 .jp-note-split{position:relative;flex:0 0 auto;height:1px;margin:7px 0;background:#c9a668;cursor:row-resize;touch-action:none;user-select:none}
 .jp-note-split::after{content:'';position:absolute;left:0;right:0;top:-6px;bottom:-6px}
 .jp-note-split:hover{background:#a8874a}
-.jp-note-item{display:flex;align-items:flex-start;gap:5px}
-.jp-note-check{margin:3px 0 0;flex:0 0 auto}
-.jp-note-label{flex:1;word-break:break-word}
+.jp-note-item{display:flex;align-items:center;gap:6px}
+.jp-note-check{margin:0;flex:0 0 auto}
+.jp-note-label{flex:1;min-width:0;word-break:break-word}
 .jp-note-done .jp-note-label{text-decoration:line-through;color:#8a7a5a}
-.jp-note-meta{display:flex;flex-direction:column;align-items:flex-end;font-size:.86em;color:#7a6a4a;white-space:nowrap}
-.jp-note-count{color:#b4661f}
+.jp-note-due{flex:0 0 auto;width:6.6em;text-align:right;font-size:.85em;color:#8a7455;white-space:nowrap;font-variant-numeric:tabular-nums}
+.jp-note-count{flex:0 0 auto;display:inline-block;width:7em;box-sizing:border-box;padding:0 3px;border:1px solid #dcc49a;border-radius:3px;background:#f7e8c8;color:#8a5a1c;font-size:.88em;line-height:1.6;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums;cursor:default;user-select:none}
+.jp-note-over{background:#fbe3d8;border-color:#e3b6a3;color:#a03d22}
 .jp-note-line{word-break:break-word;padding-left:2px}
 .jp-note-empty{color:#8a7a5a}
+.jp-note-editing{display:flex;align-items:center;gap:4px;flex:1;min-width:0}
 .jp-note-edit{flex:1;min-width:0;padding:0 4px;border:1px solid #c9a668;background:#fffdf6;color:#3a2418;font:inherit;line-height:1.4}
+.jp-note-edit-time{flex:0 0 auto;width:11.5em;padding:0 2px;border:1px solid #c9a668;background:#fffdf6;color:#3a2418;font:inherit;font-size:.8em;line-height:1.4}
+.jp-note-editing-block{display:flex;flex-direction:column;gap:4px;width:100%}
+.jp-note-edit-area{width:100%;box-sizing:border-box;min-height:4.5em;resize:vertical;padding:4px;border:1px solid #c9a668;background:#fffdf6;color:#3a2418;font:inherit;line-height:1.5}
+.jp-note-editing-actions{display:flex;gap:4px;justify-content:flex-end}
+.jp-note-mini{flex:0 0 auto;padding:1px 8px;font-size:.85em}
 .jp-note-menu{position:fixed;z-index:10;display:flex;flex-direction:column;min-width:84px;padding:3px;background:#fdf3d8;border:2px solid #7a4a21;box-shadow:2px 2px 0 rgba(24,34,14,.25)}
 .jp-note-menu button{border:0;background:none;padding:3px 8px;text-align:left;font:inherit;color:#3a2418;cursor:pointer}
 .jp-note-menu button:hover{background:#e8c98f}
@@ -2297,6 +2304,11 @@ window.__ModuleLoader__.load({
       return out;
     }
 
+    function isOverdue(due, now) {
+      const at = Date.parse(due);
+      return isFinite(at) && at < now;
+    }
+
     /* 紧急的在前、没时间的居中、做完的沉底 */
     function sortTodos(rows) {
       return rows
@@ -2361,11 +2373,11 @@ window.__ModuleLoader__.load({
       let diff = overdue ? now - at : at - now;
       const secs = Math.round(diff / 1000);
       let label;
-      if (secs < 60) label = secs + ' 秒';
-      else if (secs < 3600) label = Math.floor(secs / 60) + ' 分 ' + (secs % 60) + ' 秒';
-      else if (secs < 86400) label = Math.floor(secs / 3600) + ' 小时 ' + Math.floor((secs % 3600) / 60) + ' 分';
-      else label = Math.floor(secs / 86400) + ' 天 ' + Math.floor((secs % 86400) / 3600) + ' 小时';
-      return overdue ? '已过期 ' + label : label + '后';
+      if (secs < 60) label = secs + '秒';
+      else if (secs < 3600) label = Math.floor(secs / 60) + '分' + (secs % 60) + '秒';
+      else if (secs < 86400) label = Math.floor(secs / 3600) + '时' + Math.floor((secs % 3600) / 60) + '分';
+      else label = Math.floor(secs / 86400) + '天' + Math.floor((secs % 86400) / 3600) + '时';
+      return overdue ? '超' + label : label + '后';
     }
 
     function dueText(due) {
@@ -2410,6 +2422,26 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /* <input type="datetime-local"> 只认本地时间，不带时区 */
+    function toLocalInput(iso) {
+      const at = Date.parse(iso);
+      if (!isFinite(at)) return '';
+      const d = new Date(at);
+      const pad = (n) => (n < 10 ? '0' + n : String(n));
+      return (
+        d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) +
+        'T' + pad(d.getHours()) + ':' + pad(d.getMinutes())
+      );
+    }
+
+    function fromLocalInput(value) {
+      const text = String(value == null ? '' : value).trim();
+      if (!text) return null;
+      const at = Date.parse(text);
+      if (!isFinite(at)) return null;
+      return new Date(at).toISOString();
+    }
+
     function NotePanel({ open, onClose, fontPx }) {
       const [note, setNote] = React.useState(loadNote);
       const [busy, setBusy] = React.useState(false);
@@ -2418,6 +2450,7 @@ window.__ModuleLoader__.load({
       const [ready, setReady] = React.useState(false);
       const [editing, setEditing] = React.useState(null);
       const [draft, setDraft] = React.useState('');
+      const [draftDue, setDraftDue] = React.useState('');
       const [itemMenu, setItemMenu] = React.useState(null);
       const [copied, setCopied] = React.useState('');
       const [confirming, setConfirming] = React.useState('');
@@ -2655,8 +2688,15 @@ window.__ModuleLoader__.load({
       const copyNotes = () => copyText(note.notes.join('\n')).then((ok) => ok && flash('notes'));
 
       const startEdit = (kind, id) => {
-        const current = kind === 'todo' ? (note.todos.find((item) => item.id === id) || {}).text : note.notes[id];
-        setDraft(String(current == null ? '' : current));
+        if (kind === 'todo') {
+          const row = note.todos.find((item) => item.id === id) || {};
+          setDraft(String(row.text == null ? '' : row.text));
+          setDraftDue(toLocalInput(row.due));
+        } else {
+          /* 记事是一整块，编辑的是全部内容 */
+          setDraft(note.notes.join('\n'));
+          setDraftDue('');
+        }
         setEditing({ kind, id });
         setItemMenu(null);
       };
@@ -2664,26 +2704,34 @@ window.__ModuleLoader__.load({
       const cancelEdit = () => {
         setEditing(null);
         setDraft('');
+        setDraftDue('');
       };
 
       const commitEdit = () => {
         if (!editing) return;
-        const text = draft.trim();
-        if (!text) {
-          cancelEdit();
-          return;
-        }
         if (editing.kind === 'todo') {
-          update({ todos: note.todos.map((item) => (item.id === editing.id ? Object.assign({}, item, { text }) : item)) });
+          const text = draft.trim();
+          if (!text) {
+            cancelEdit();
+            return;
+          }
+          const due = fromLocalInput(draftDue);
+          update({
+            todos: note.todos.map((item) => (item.id === editing.id ? Object.assign({}, item, { text, due }) : item)),
+          });
         } else {
-          update({ notes: note.notes.map((line, index) => (index === editing.id ? text : line)) });
+          const lines = draft
+            .split('\n')
+            .map((line) => line.trim())
+            .filter(Boolean);
+          update({ notes: lines });
         }
         cancelEdit();
       };
 
       const removeItem = (kind, id) => {
         if (kind === 'todo') update({ todos: note.todos.filter((item) => item.id !== id) });
-        else update({ notes: note.notes.filter((line, index) => index !== id) });
+        else update({ notes: [] });
         setItemMenu(null);
       };
 
@@ -2701,18 +2749,62 @@ window.__ModuleLoader__.load({
         visibility: ready ? 'visible' : 'hidden',
       };
 
-      const editInput = () =>
-        h('input', {
-          className: 'jp-note-edit',
-          value: draft,
-          autoFocus: true,
-          onChange: (e) => setDraft(e.target.value),
-          onKeyDown: (e) => {
-            if (e.key === 'Enter') commitEdit();
-            if (e.key === 'Escape') cancelEdit();
+      /* 待办编辑：文字 + 日期时间一起改 */
+      const todoEditor = () =>
+        h(
+          'span',
+          {
+            className: 'jp-note-editing',
+            onKeyDown: (e) => {
+              if (e.key === 'Enter') commitEdit();
+              if (e.key === 'Escape') cancelEdit();
+            },
+            onBlur: (e) => {
+              const next = e.relatedTarget;
+              if (next && e.currentTarget.contains(next)) return;
+              commitEdit();
+            },
           },
-          onBlur: () => commitEdit(),
-        });
+          h('input', {
+            className: 'jp-note-edit',
+            value: draft,
+            autoFocus: true,
+            onChange: (e) => setDraft(e.target.value),
+          }),
+          h('input', {
+            type: 'datetime-local',
+            className: 'jp-note-edit-time',
+            value: draftDue,
+            onChange: (e) => setDraftDue(e.target.value),
+            title: '留空表示没有具体时间',
+          }),
+        );
+
+      /* 记事编辑：整块内容一起改，一行一条 */
+      const notesEditor = () =>
+        h(
+          'div',
+          {
+            className: 'jp-note-editing-block',
+            onKeyDown: (e) => {
+              if (e.key === 'Escape') cancelEdit();
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) commitEdit();
+            },
+          },
+          h('textarea', {
+            className: 'jp-note-edit-area',
+            value: draft,
+            autoFocus: true,
+            spellCheck: false,
+            onChange: (e) => setDraft(e.target.value),
+          }),
+          h(
+            'div',
+            { className: 'jp-note-editing-actions' },
+            h('button', { type: 'button', className: 'jp-note-btn jp-note-mini', onClick: commitEdit }, '保存'),
+            h('button', { type: 'button', className: 'jp-note-clear jp-note-mini', onClick: cancelEdit }, '取消'),
+          ),
+        );
 
       const openMenu = (kind, id, event) => {
         event.preventDefault();
@@ -2797,7 +2889,7 @@ window.__ModuleLoader__.load({
                         onContextMenu: (e) => openMenu('todo', item.id, e),
                       },
                       editing && editing.kind === 'todo' && editing.id === item.id
-                        ? editInput()
+                        ? todoEditor()
                         : [
                             h('input', {
                               key: 'box',
@@ -2810,12 +2902,12 @@ window.__ModuleLoader__.load({
                                 }),
                             }),
                             h('span', { key: 'label', className: 'jp-note-label' }, item.text),
-                            item.due
+                            item.due ? h('span', { key: 'due', className: 'jp-note-due' }, dueText(item.due)) : null,
+                            item.due && !item.done
                               ? h(
                                   'span',
-                                  { key: 'meta', className: 'jp-note-meta' },
-                                  h('span', { className: 'jp-note-due' }, dueText(item.due)),
-                                  item.done ? null : h('span', { className: 'jp-note-count' }, countdownOf(item.due, now)),
+                                  { key: 'count', className: 'jp-note-count' + (isOverdue(item.due, now) ? ' jp-note-over' : '') },
+                                  countdownOf(item.due, now),
                                 )
                               : null,
                           ],
@@ -2854,20 +2946,15 @@ window.__ModuleLoader__.load({
             ),
             h(
               'div',
-              { className: 'jp-note-list' },
-              note.notes.length
-                ? note.notes.map((line, index) =>
-                    h(
-                      'div',
-                      {
-                        key: 'n' + index,
-                        className: 'jp-note-line',
-                        onContextMenu: (e) => openMenu('note', index, e),
-                      },
-                      editing && editing.kind === 'note' && editing.id === index ? editInput() : line,
-                    ),
-                  )
-                : h('div', { className: 'jp-note-empty' }, '暂无'),
+              {
+                className: 'jp-note-list',
+                onContextMenu: (e) => openMenu('notes', null, e),
+              },
+              editing && editing.kind === 'notes'
+                ? notesEditor()
+                : note.notes.length
+                  ? note.notes.map((line, index) => h('div', { key: 'n' + index, className: 'jp-note-line' }, line))
+                  : h('div', { className: 'jp-note-empty' }, '暂无'),
             ),
           ),
         ),

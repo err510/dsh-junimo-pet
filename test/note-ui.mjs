@@ -317,12 +317,35 @@ if (editInput) {
     editInput.dispatchEvent(new win.Event('input', { bubbles: true }));
   });
   await flush();
+  const timeInput = document.querySelector('.jp-note-edit-time');
+  check(Boolean(timeInput) && timeInput.type === 'datetime-local', '编辑时能改日期时间');
+  if (timeInput) {
+    const timeSetter = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value').set;
+    await act(async () => {
+      timeSetter.call(timeInput, '2027-03-04T09:30');
+      timeInput.dispatchEvent(new win.Event('input', { bubbles: true }));
+    });
+    await flush();
+  }
   await act(async () => { editInput.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
   await flush();
   const labels = [...document.querySelectorAll('.jp-note-label')].map((n) => n.textContent.trim());
   check(labels.includes('改过的待办'), '编辑后文字更新', JSON.stringify(labels));
   const saved = JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}');
   check(saved.todos.some((t) => t.text === '改过的待办'), '编辑结果已保存');
+  const edited = saved.todos.find((t) => t.text === '改过的待办');
+  const editedAt = edited && edited.due ? new Date(edited.due) : null;
+  check(Boolean(editedAt) && editedAt.getFullYear() === 2027 && editedAt.getMonth() === 2 && editedAt.getDate() === 4 && editedAt.getHours() === 9 && editedAt.getMinutes() === 30, '编辑后的日期时间已保存', edited && edited.due);
+}
+
+/* 14.5 倒计时和事项、时间在同一行，且等宽 */
+const rowWithDue = [...document.querySelectorAll('.jp-note-item')].find((n) => n.querySelector('.jp-note-count'));
+if (rowWithDue) {
+  const kids = [...rowWithDue.children].map((n) => n.className);
+  check(kids.join(',').indexOf('jp-note-label') >= 0 && kids.join(',').indexOf('jp-note-due') >= 0 && kids.join(',').indexOf('jp-note-count') >= 0, '事项、时间、倒计时是同一行的兄弟节点', kids.join(' | '));
+  check(!rowWithDue.querySelector('.jp-note-meta'), '不再用上下堆叠的 meta 容器');
+  const chip = rowWithDue.querySelector('.jp-note-count');
+  check(chip.tagName === 'SPAN' && chip.getAttribute('role') === null, '倒计时只是文字，不是按钮');
 }
 
 /* 15. 右键删除待办 */
@@ -355,22 +378,48 @@ check(afterText > beforeText, '拖把手改输入框高度并保存', beforeText
 const taNow = document.querySelector('.jp-note-text');
 check(taNow && taNow.style.height === afterText + 'px', '输入框按保存的高度渲染', taNow && taNow.style.height);
 
-/* 16. 右键删除记事 */
-const noteLine = document.querySelector('.jp-note-line');
-if (noteLine) {
+/* 16. 记事是一整块：右键编辑全部内容 */
+const notesList = [...document.querySelectorAll('.jp-note-list')].pop();
+await act(async () => {
+  notesList.dispatchEvent(new win.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 400, clientY: 300 }));
+});
+await flush();
+const notesMenu = document.querySelector('.jp-note-menu');
+check(Boolean(notesMenu), '右键记事区域出现菜单');
+const notesEditBtn = notesMenu && [...notesMenu.querySelectorAll('button')].find((b) => b.textContent.trim() === '编辑');
+if (notesEditBtn) await click(notesEditBtn);
+const area = document.querySelector('.jp-note-edit-area');
+check(Boolean(area), '记事编辑是整块文本框');
+if (area) {
+  const beforeLines = area.value.split('\n').filter(Boolean).length;
+  check(beforeLines >= 2, '文本框里是全部记事', String(beforeLines));
+  const areaSetter = Object.getOwnPropertyDescriptor(win.HTMLTextAreaElement.prototype, 'value').set;
   await act(async () => {
-    noteLine.dispatchEvent(new win.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 400, clientY: 300 }));
+    areaSetter.call(area, '第一条记事\n第二条记事\n第三条记事');
+    area.dispatchEvent(new win.Event('input', { bubbles: true }));
   });
   await flush();
-  const menu3 = document.querySelector('.jp-note-menu');
-  const del3 = menu3 && [...menu3.querySelectorAll('button')].find((b) => b.textContent.trim() === '删除');
-  const before3 = document.querySelectorAll('.jp-note-line').length;
-  if (del3) {
-    await pointer(del3, 'pointerdown', 420, 320);
-    await click(del3);
-  }
-  check(document.querySelectorAll('.jp-note-line').length === before3 - 1, '右键删除记事生效', before3 + ' → ' + document.querySelectorAll('.jp-note-line').length);
+  const saveBtn = [...document.querySelectorAll('.jp-note-editing-actions button')].find((b) => b.textContent.trim() === '保存');
+  if (saveBtn) await click(saveBtn);
+  const savedNotes = JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').notes;
+  check(savedNotes.length === 3 && savedNotes[2] === '第三条记事', '整块编辑按行保存', JSON.stringify(savedNotes));
+  check(document.querySelectorAll('.jp-note-line').length === 3, '界面上也变成三行');
 }
+
+/* 17. 右键删除记事 = 清空整块 */
+const notesList2 = [...document.querySelectorAll('.jp-note-list')].pop();
+await act(async () => {
+  notesList2.dispatchEvent(new win.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 400, clientY: 300 }));
+});
+await flush();
+const notesMenu2 = document.querySelector('.jp-note-menu');
+const notesDel = notesMenu2 && [...notesMenu2.querySelectorAll('button')].find((b) => b.textContent.trim() === '删除');
+if (notesDel) {
+  await pointer(notesDel, 'pointerdown', 420, 320);
+  await click(notesDel);
+}
+check(document.querySelectorAll('.jp-note-line').length === 0, '右键删除记事清空整块');
+check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').notes || []).length === 0, '记事清空已保存');
 
 const failed = results.filter((r) => !r.ok);
 console.log('\n' + (failed.length ? 'FAILED ' + failed.length + ' / ' + results.length : 'ALL PASS  ' + results.length + ' 项'));
