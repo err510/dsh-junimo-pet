@@ -2854,6 +2854,9 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
       const panelCollapsed = collapsed.panel === true;
       const todosCollapsed = collapsed.todos === true;
       const notesCollapsed = collapsed.notes === true;
+      const shrinkToFit = panelCollapsed || todosCollapsed || notesCollapsed;
+      /* 只剩一块时给它一个上限，别把面板撑过原来的高度 */
+      const capH = Math.max(90, layout.h - (layout.text == null ? NOTE_DEFAULT.text : layout.text) - 118);
 
       const visibleTodos = sortTodos(Array.isArray(note.todos) ? note.todos : []);
 
@@ -2862,7 +2865,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         left: (layout.x == null ? 12 : layout.x) + 'px',
         top: (layout.y == null ? 12 : layout.y) + 'px',
         width: layout.w + 'px',
-        height: panelCollapsed ? 'auto' : layout.h + 'px',
+        height: shrinkToFit ? 'auto' : layout.h + 'px',
         fontSize: fontPx + 'px',
         visibility: ready ? 'visible' : 'hidden',
       };
@@ -3015,7 +3018,11 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
             'div',
             {
               className: 'jp-note-sec jp-note-todos' + (todosCollapsed ? ' jp-note-sec-collapsed' : ''),
-              style: todosCollapsed ? { flexBasis: 'auto' } : { flexBasis: layout.split * 100 + '%' },
+              style: todosCollapsed
+                ? { flexBasis: 'auto' }
+                : notesCollapsed
+                  ? { flexBasis: 'auto', maxHeight: capH + 'px' }
+                  : { flexBasis: layout.split * 100 + '%' },
             },
             h(
               'div',
@@ -3099,7 +3106,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
             'div',
             {
               className: 'jp-note-sec jp-note-notes' + (notesCollapsed ? ' jp-note-sec-collapsed' : ''),
-              style: notesCollapsed ? { flex: '0 0 auto' } : undefined,
+              style: notesCollapsed ? { flex: '0 0 auto' } : todosCollapsed ? { maxHeight: capH + 'px' } : undefined,
             },
             h(
               'div',
@@ -3162,7 +3169,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
               h('button', { type: 'button', className: 'jp-note-danger', onClick: () => removeItem(itemMenu.kind, itemMenu.id) }, '删除'),
             )
           : null,
-        panelCollapsed
+        shrinkToFit
           ? null
           : ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'].map((dir) =>
               h('div', { key: dir, className: 'jp-note-handle jp-note-handle-' + dir, onPointerDown: startResize(dir) }),

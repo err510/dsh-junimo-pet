@@ -407,11 +407,18 @@ if (editInput) {
   const todosSec = document.querySelector('.jp-note-todos');
   const titleOf = (sec) => sec.querySelector('.jp-note-title');
   check(Boolean(todosSec.querySelector('.jp-note-list')), '待办列表默认展开');
+  const panel = document.querySelector('.jp-note');
+  check(/px$/.test(panel.style.height), '展开时面板是固定高度', panel.style.height);
   await click(titleOf(todosSec));
   check(!todosSec.querySelector('.jp-note-list'), '点“待办”标题收起列表');
   check(todosSec.querySelector('.jp-note-caret').textContent === '▸', '收起后箭头朝右');
+  check(panel.style.height === 'auto', '收起一块后面板高度跟着内容走', panel.style.height);
+  const notesSecNow = document.querySelector('.jp-note-notes');
+  check(Boolean(notesSecNow.style.maxHeight), '剩下那块有高度上限，不会撑爆', notesSecNow.style.maxHeight);
+  check(!document.querySelector('.jp-note-handle'), '高度自动时收起缩放手柄，避免拖了没反应');
   await click(titleOf(todosSec));
   check(Boolean(todosSec.querySelector('.jp-note-list')), '再点一次重新展开');
+  check(/px$/.test(panel.style.height), '展开后恢复固定高度', panel.style.height);
 
   await act(async () => {
     todosSec.querySelector('.jp-note-tools').dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
