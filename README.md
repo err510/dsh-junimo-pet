@@ -143,7 +143,7 @@ DSH 网页界面的角落宠物插件。宠物是星露谷的祝尼魔，主要�
 ### 从 GitHub 安装
 
 ```bash
-git clone https://github.com/<你的用户名>/junimo-pet.git
+git clone https://github.com/err510/dsh-junimo-pet.git
 ```
 
 然后在 DSH 中执行：
@@ -155,7 +155,7 @@ plugin_manager → install_bundle → <克隆下来的 junimo-pet 目录绝对�
 例如：
 
 ```
-/Users/<用户名>/junimo-pet
+/Users/<用户名>/dsh-junimo-pet
 ```
 
 安装时 DSH 会以 `link:` 方式把该目录接入当前 profile，因此**不要删除或移动克隆目录**，否则插件会失效。

@@ -251,8 +251,9 @@ async function boot(prefs) {
   const snapshot = () => (liveStore ? liveStore.getSnapshot() : null);
   const seen = () => lastActivitySeen;
   const pin = () => { if (!liveStore) return; const now = Date.now(); liveStore.set(Object.assign({}, liveStore.getSnapshot(), { pinnedUntil: now + 12000, dismissedAt: now - 1, closedAt: 0 })); };
+  const tree = () => registered[0].Component();
   const forceRender = () => { if (liveStore) { const snap = liveStore.getSnapshot(); liveStore.set(Object.assign({}, snap)); } };
-  return { status, pending, list, setRunning, jumpTo, forceRender, snapState, pin, showAlert, clearAlert, seen, plays: plays, notes: notes, emote, timers, gesture: () => sandbox.fireGesture(), card, cardPoints, cardProps, seedCard, summaryCalls, activity };
+  return { status, pending, list, setRunning, jumpTo, forceRender, snapState, pin, showAlert, clearAlert, tree, seen, plays: plays, notes: notes, emote, timers, gesture: () => sandbox.fireGesture(), card, cardPoints, cardProps, seedCard, summaryCalls, activity };
 }
 
 /* the client plays the embedded meep at a fixed playbackRate per phrase:
@@ -416,6 +417,49 @@ const check = (name, cond, detail) => { console.log((cond ? 'PASS  ' : 'FAIL  ')
   const after = app.snapState().dialog;
   check('卡片回到上一轮的总结摘要', Boolean(after) && after.line === recapped.line, JSON.stringify(after && after.line));
   check('提醒状态已清空', !app.snapState().prevDialog, JSON.stringify(app.snapState().prevDialog));
+}
+
+/* ---- scenario 8: no second indicator next to the emote bubble ---- */
+{
+  const app = await boot({ muted: false, size: 96, x: null, y: null, mood: false, talk: false });
+  app.setRunning(new Map([['s1', { running: true }]]));
+  app.list.set({ ids: ['s1'], byId: { s1: { title: '祝尼魔插件' } } });
+  app.gesture();
+  await advance(1500);
+  app.pending.set(new Map([['s1', { kind: 'tool', key: 'approval:9', sessionId: 's1' }]]));
+  await advance(1000);
+  const html = JSON.stringify(app.tree());
+  check('审批时没有黄色角标', html.indexOf('jp-badge') < 0);
+  check('审批时只有 "!" 气泡', (app.snapState().emote && app.snapState().emote.id) === 'alert', JSON.stringify(app.snapState().emote));
+  /* a reply landing while the approval is still waiting must not replace it */
+  app.pending.set(new Map([['s1', { kind: 'tool', key: 'approval:9', sessionId: 's1' }]]));
+  app.setRunning(new Map([['s1', { running: false, completionUnread: true, pendingInteraction: { key: 'approval:9' } }]]));
+  await advance(1000);
+  check('审批还在时回复完成也不换成笑脸', (app.snapState().emote && app.snapState().emote.id) === 'alert', JSON.stringify(app.snapState().emote));
+}
+
+/* ---- 场景 9：关了 AI 播报就不发请求，哪怕模型还留着 ---- */
+{
+  const app = await boot({ muted: false, size: 96, x: null, y: null, mood: false, talk: false, aiProvider: 'qqq-wb', aiModel: 'cn:hy4flash-free' });
+  app.setRunning(new Map([['s1', { running: true }]]));
+  app.list.set({ ids: ['s1'], byId: { s1: { title: '祝尼魔插件' } } });
+  app.gesture();
+  await advance(1500);
+  app.setRunning(new Map([['s1', { running: false, completionUnread: true }]]));
+  await advance(3000);
+  check('关掉播报后即使选了模型也不请求摘要', app.summaryCalls() === 0, 'calls=' + app.summaryCalls());
+}
+
+/* ---- 场景 10：开了播报且选了模型才会请求 ---- */
+{
+  const app = await boot({ muted: false, size: 96, x: null, y: null, mood: false, talk: true, aiProvider: 'qqq-wb', aiModel: 'cn:hy4flash-free' });
+  app.setRunning(new Map([['s1', { running: true }]]));
+  app.list.set({ ids: ['s1'], byId: { s1: { title: '祝尼魔插件' } } });
+  app.gesture();
+  await advance(1500);
+  app.setRunning(new Map([['s1', { running: false, completionUnread: true }]]));
+  await advance(3000);
+  check('开着播报才会请求摘要', app.summaryCalls() > 0, 'calls=' + app.summaryCalls());
 }
 
 console.log(failures ? 'FAILED ' + failures : 'OK  模拟测试全部通过');

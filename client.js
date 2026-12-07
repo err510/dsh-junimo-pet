@@ -796,7 +796,7 @@ window.__ModuleLoader__.load({
         muted: false,
         color: 'green',
         mood: true,
-        still: false,
+        still: true,
         talk: false,
         aiProvider: '',
         aiModel: '',
@@ -813,7 +813,7 @@ window.__ModuleLoader__.load({
           muted: parsed.muted === true,
           color: typeof parsed.color === 'string' && PALETTE_OF[parsed.color] ? parsed.color : 'green',
           mood: parsed.mood !== false,
-          still: parsed.still === true,
+          still: parsed.still !== false,
 
           /* off unless the user turned it on AND picked a model */
           talk: parsed.talk === true && Boolean(parsed.aiProvider) && Boolean(parsed.aiModel),
@@ -1175,8 +1175,6 @@ window.__ModuleLoader__.load({
 @keyframes jp-bounce{0%,100%{transform:translateY(0)}35%{transform:translateY(-9px)}70%{transform:translateY(-2px)}}
 @keyframes jp-shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-3px)}75%{transform:translateX(3px)}}
 @keyframes jp-blink{0%,93%,100%{transform:scaleY(1)}96%{transform:scaleY(.1)}}
-.jp-badge{position:absolute;top:-6px;right:-4px;display:flex;align-items:center;justify-content:center;width:22px;height:22px;background:#ffcf4a;color:#3a2a00;border:2px solid #2c4416;box-shadow:2px 2px 0 rgba(24,34,14,.35);font:700 14px/1 ui-monospace,SFMono-Regular,Menlo,monospace;pointer-events:none;animation:jp-badge 1s steps(1,end) infinite}
-@keyframes jp-badge{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
 .jp-bubble-svg{position:absolute;left:50%;bottom:calc(100% + 3px);transform:translateX(-50%);transform-origin:50% 100%;pointer-events:none;filter:drop-shadow(2px 2px 0 rgba(24,34,14,.25));animation:jp-pop .26s steps(2,end)}
 @keyframes jp-pop{0%{transform:translateX(-50%) scale(.5);opacity:0}100%{transform:translateX(-50%) scale(1);opacity:1}}
 .jp-menu{font-family:'JunimoPixel',ui-monospace,SFMono-Regular,Menlo,"PingFang SC",monospace;-webkit-font-smoothing:none;position:absolute;left:50%;bottom:calc(100% + 14px);transform:translateX(-50%);min-width:150px;padding:6px;background:#fffdf2;border:2px solid #2c4416;box-shadow:3px 3px 0 rgba(24,34,14,.3);font-weight:600;font-size:12px;line-height:1.4;z-index:7;pointer-events:auto;text-align:left}
@@ -1204,7 +1202,7 @@ window.__ModuleLoader__.load({
 .jp-menu .jp-swatch[data-active="true"]{outline:2px solid #7ac74f;outline-offset:1px}
 .jp-menu .jp-swatch:focus-visible{outline:2px solid #7ac74f;outline-offset:1px}
 @media (prefers-reduced-motion: reduce){
-  .jp-pose-idle .jp-anim,.jp-pose-alert .jp-anim,.jp-pose-happy .jp-anim,.jp-pose-error .jp-anim,.jp-eyes,.jp-badge,.jp-bubble-svg,.jp-anim{animation:none !important}
+  .jp-pose-idle .jp-anim,.jp-pose-alert .jp-anim,.jp-pose-happy .jp-anim,.jp-pose-error .jp-anim,.jp-eyes,.jp-bubble-svg,.jp-anim{animation:none !important}
 }
 `;
 
@@ -1997,7 +1995,6 @@ window.__ModuleLoader__.load({
               onKeyDown,
             },
             h(Junimo, { size, pose, color: prefs.color, still: prefs.still }),
-            state.pending > 0 ? h('span', { className: 'jp-badge', 'aria-hidden': 'true' }, '!') : null,
           ),
         );
       }
@@ -2074,7 +2071,10 @@ window.__ModuleLoader__.load({
               running: busy,
               pose: count > 0 ? 'alert' : current.pose === 'alert' ? 'idle' : current.pose,
             });
+            /* the "!" belongs to a waiting approval: it stays up until the
+               approval is actually gone, whatever else the pet emotes about */
             if (count === 0 && current.emote && current.emote.id === 'alert') emoter.clear();
+            else if (count > 0 && (!current.emote || current.emote.id !== 'alert')) emoter.show('alert', { sticky: true });
             /* only a real change withdraws a reminder: the count or the running
                flag actually moving, not merely a sync that noticed something */
             if (count !== current.pending || busy !== current.running) clearAlertCard();
@@ -2084,7 +2084,10 @@ window.__ModuleLoader__.load({
             store.set({ pose: 'happy' });
             emoter.show('happy', { ttl: 4200 });
             if (!store.get().prefs.muted) Voice.play('done');
-            if (store.get().prefs.talk) {
+            /* 三个条件缺一不可：开关打开、provider 和 model 都选了。
+               少任何一个都不发请求，避免"关了播报却还在烧 token" */
+            const prefsNow = store.get().prefs;
+            if (prefsNow.talk && prefsNow.aiProvider && prefsNow.aiModel) {
               const asked = payload && payload.id;
               const askedAt = Date.now();
               const route = store.get().prefs;
