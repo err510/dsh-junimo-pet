@@ -32,16 +32,11 @@ function load(name) {
 }
 
 const jsdomMod = load('jsdom');
-const React = load('react');
-const reactDomClient = load('react-dom/client');
-const reactDomTestUtils = load('react-dom/test-utils');
-if (!jsdomMod || !React || !reactDomClient || !reactDomTestUtils) {
+if (!jsdomMod) {
   console.log('SKIP  需要 jsdom / react / react-dom 才能跑（npm i --no-save jsdom react@18 react-dom@18）');
   process.exit(0);
 }
 const { JSDOM } = jsdomMod;
-const ReactDOMClient = reactDomClient;
-const { act } = reactDomTestUtils;
 
 const SRC = fs.readFileSync(path.join(HERE, '..', 'client.js'), 'utf8');
 
@@ -60,6 +55,18 @@ for (const key of [
 }
 globalThis.window = win;
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+/* React 要在 document 存在之后再加载：它只在加载时判断一次环境，
+   判断错了就会走 IE 时代的 input 兼容分支，在 jsdom 里直接抛错。 */
+const React = load('react');
+const reactDomClient = load('react-dom/client');
+const reactDomTestUtils = load('react-dom/test-utils');
+if (!React || !reactDomClient || !reactDomTestUtils) {
+  console.log('SKIP  需要 jsdom / react / react-dom 才能跑（npm i --no-save jsdom react@18 react-dom@18）');
+  process.exit(0);
+}
+const ReactDOMClient = reactDomClient;
+const { act } = reactDomTestUtils;
 
 const calls = [];
 globalThis.fetch = (url, init) => {
@@ -135,14 +142,12 @@ check(Boolean(panel), '便签面板打开了');
 const textarea = document.querySelector('.jp-note-text');
 check(Boolean(textarea), '有输入框');
 
-/* 4. 输入内容（jsdom 不投递 input 事件给 React 的合成系统，这里直接调用
-   组件挂上的 onChange —— 走的仍是应用自己的那条更新链路） */
+/* 4. 输入内容（真实的 input 事件，和浏览器里一样） */
 if (textarea) {
-  const propKey = Object.keys(textarea).find((k) => k.startsWith('__reactProps'));
   const setter = Object.getOwnPropertyDescriptor(win.HTMLTextAreaElement.prototype, 'value').set;
   await act(async () => {
     setter.call(textarea, '下午四点开会\n检查数据有没有脱敏\n今天下雨了，睡得很好');
-    textarea[propKey].onChange({ target: { value: '下午四点开会\n检查数据有没有脱敏\n今天下雨了，睡得很好' } });
+    textarea.dispatchEvent(new win.Event('input', { bubbles: true }));
   });
   await flush();
   check(textarea.value.includes('下午四点开会'), '输入框收到文字');
@@ -201,6 +206,122 @@ const again = byText('button', '便签');
 if (again) await click(again);
 const reopened = document.querySelector('.jp-note-text');
 check(reopened && reopened.value.includes('下午四点开会'), '重新打开内容还在');
+
+/* 9. 清空按钮已移除 */
+check(!byText('button', '清空'), '没有「清空」按钮（误触太危险）');
+
+/* 10. 两块各有复制按钮；待办复制不带倒计时 */
+let clip = '';
+try {
+  Object.defineProperty(win.navigator, 'clipboard', { value: { writeText: (t) => { clip = String(t); return Promise.resolve(); } }, configurable: true });
+} catch (error) { /* ignore */ }
+const copyBtns = [...document.querySelectorAll('.jp-note-copy')];
+check(copyBtns.length === 2, '待办和记事各有一个复制按钮', String(copyBtns.length));
+if (copyBtns[0]) await click(copyBtns[0]);
+check(/☑|☐/.test(clip), '复制的是待办清单', JSON.stringify(clip));
+check(/今天|月/.test(clip), '复制的待办带具体时间', JSON.stringify(clip));
+check(!clip.includes('后') && !clip.includes('已过期'), '复制的待办不含倒计时', JSON.stringify(clip));
+clip = '';
+if (copyBtns[1]) await click(copyBtns[1]);
+check(clip.includes('睡得很好'), '复制的是记事', JSON.stringify(clip));
+
+const readLayout = () => (JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').layout) || {};
+const pointer = async (target, type, x, y) => {
+  await act(async () => {
+    target.dispatchEvent(new win.MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 }));
+  });
+  await flush(10);
+};
+
+/* 11. 拖动标题栏移动面板，位置要记住 */
+const head = document.querySelector('.jp-note-head');
+const beforeDrag = readLayout();
+const baseX = typeof beforeDrag.x === 'number' ? beforeDrag.x : 12;
+const baseY = typeof beforeDrag.y === 'number' ? beforeDrag.y : 12;
+await pointer(head, 'pointerdown', 300, 200);
+await pointer(win, 'pointermove', 340, 230);
+await pointer(win, 'pointerup', 340, 230);
+const afterDrag = readLayout();
+check(afterDrag.x === baseX + 40 && afterDrag.y === baseY + 30, '拖动面板后位置改变并保存', JSON.stringify(afterDrag));
+
+/* 12. 拖右下角改大小，尺寸要记住 */
+const handle = document.querySelector('.jp-note-handle-se');
+check(Boolean(handle), '有右下角缩放手柄');
+const beforeSize = readLayout();
+await pointer(handle, 'pointerdown', 500, 500);
+await pointer(win, 'pointermove', 560, 570);
+await pointer(win, 'pointerup', 560, 570);
+const afterSize = readLayout();
+check(afterSize.w === beforeSize.w + 60 && afterSize.h === beforeSize.h + 70, '拖角改大小并保存', JSON.stringify(afterSize));
+
+/* 13. 中间分隔条调整两块占比，比例要记住 */
+const bodyEl = document.querySelector('.jp-note-body');
+if (bodyEl) {
+  bodyEl.getBoundingClientRect = () => ({ top: 100, bottom: 400, left: 0, right: 320, width: 320, height: 300, x: 0, y: 100 });
+}
+const splitter = document.querySelector('.jp-note-split');
+check(Boolean(splitter), '两块之间有分隔条');
+const beforeSplit = readLayout().split;
+await pointer(splitter, 'pointerdown', 200, 200);
+await pointer(win, 'pointermove', 200, 290);
+await pointer(win, 'pointerup', 200, 290);
+const afterSplit = readLayout().split;
+check(afterSplit > beforeSplit + 0.1, '拖动分隔条改变占比并保存', beforeSplit + ' → ' + afterSplit);
+
+/* 14. 右键编辑待办 */
+const firstItem = document.querySelector('.jp-note-item');
+await act(async () => {
+  firstItem.dispatchEvent(new win.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 400, clientY: 300 }));
+});
+await flush();
+const itemMenu = document.querySelector('.jp-note-menu');
+check(Boolean(itemMenu), '右键待办出现编辑/删除菜单');
+const editBtn = itemMenu && [...itemMenu.querySelectorAll('button')].find((b) => b.textContent.trim() === '编辑');
+if (editBtn) await click(editBtn);
+const editInput = document.querySelector('.jp-note-edit');
+check(Boolean(editInput), '点编辑进入输入状态');
+if (editInput) {
+  const setter = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value').set;
+  await act(async () => {
+    setter.call(editInput, '改过的待办');
+    editInput.dispatchEvent(new win.Event('input', { bubbles: true }));
+  });
+  await flush();
+  await act(async () => { editInput.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+  await flush();
+  const labels = [...document.querySelectorAll('.jp-note-label')].map((n) => n.textContent.trim());
+  check(labels.includes('改过的待办'), '编辑后文字更新', JSON.stringify(labels));
+  const saved = JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}');
+  check(saved.todos.some((t) => t.text === '改过的待办'), '编辑结果已保存');
+}
+
+/* 15. 右键删除待办 */
+const countBefore = document.querySelectorAll('.jp-note-item').length;
+const target = document.querySelector('.jp-note-item');
+await act(async () => {
+  target.dispatchEvent(new win.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 400, clientY: 300 }));
+});
+await flush();
+const menu2 = document.querySelector('.jp-note-menu');
+const delBtn = menu2 && [...menu2.querySelectorAll('button')].find((b) => b.textContent.trim() === '删除');
+if (delBtn) await click(delBtn);
+const countAfter = document.querySelectorAll('.jp-note-item').length;
+check(countAfter === countBefore - 1, '右键删除待办生效', countBefore + ' → ' + countAfter);
+const savedAfterDelete = JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}');
+check(savedAfterDelete.todos.length === countAfter, '删除结果已保存');
+
+/* 16. 右键删除记事 */
+const noteLine = document.querySelector('.jp-note-line');
+if (noteLine) {
+  await act(async () => {
+    noteLine.dispatchEvent(new win.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 400, clientY: 300 }));
+  });
+  await flush();
+  const menu3 = document.querySelector('.jp-note-menu');
+  const del3 = menu3 && [...menu3.querySelectorAll('button')].find((b) => b.textContent.trim() === '删除');
+  if (del3) await click(del3);
+  check(!document.querySelector('.jp-note-line'), '右键删除记事生效');
+}
 
 const failed = results.filter((r) => !r.ok);
 console.log('\n' + (failed.length ? 'FAILED ' + failed.length + ' / ' + results.length : 'ALL PASS  ' + results.length + ' 项'));

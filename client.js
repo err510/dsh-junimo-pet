@@ -1185,29 +1185,50 @@ window.__ModuleLoader__.load({
 .jp-menu .jp-menu-value{color:#5c7040;font-weight:500}
 .jp-recap-status{margin:2px 7px 4px;padding:3px 5px;background:#f3f0e2;border-left:3px solid #8a9a6a;color:#4a5338;font-weight:500;line-height:1.35;word-break:break-all}
 .jp-recap-error{margin:2px 7px 4px;padding:3px 5px;background:#ffe9e3;border-left:3px solid #d4553b;color:#8a2f1c;font-weight:500;line-height:1.35;word-break:break-all}
-.jp-note{position:fixed;z-index:9;display:flex;flex-direction:column;gap:6px;width:320px;max-width:calc(100vw - 24px);max-height:min(480px,74vh);box-sizing:border-box;padding:8px;background:#fdf3d8;border:2px solid #7a4a21;box-shadow:inset 0 0 0 2px #e8c98f,3px 3px 0 rgba(24,34,14,.25);color:#3a2418;font-family:'JunimoPixel',ui-monospace,SFMono-Regular,Menlo,"PingFang SC",monospace;line-height:1.5;text-align:left;pointer-events:auto;-webkit-font-smoothing:none}
-.jp-note-head{display:flex;align-items:center;justify-content:space-between}
+.jp-note{position:fixed;z-index:9;display:flex;flex-direction:column;gap:6px;box-sizing:border-box;padding:8px;background:#fdf3d8;border:2px solid #7a4a21;box-shadow:inset 0 0 0 2px #e8c98f,3px 3px 0 rgba(24,34,14,.25);color:#3a2418;font-family:'JunimoPixel',ui-monospace,SFMono-Regular,Menlo,"PingFang SC",monospace;line-height:1.5;text-align:left;pointer-events:auto;-webkit-font-smoothing:none;overflow:hidden}
+.jp-note-head{display:flex;align-items:center;justify-content:space-between;flex:0 0 auto;cursor:grab;touch-action:none;user-select:none}
+.jp-note-head:active{cursor:grabbing}
 .jp-note-name{font-weight:600;color:#5c3a18}
 .jp-note-x{border:0;background:none;font:inherit;color:#7a4a21;cursor:pointer;padding:0 3px;line-height:1}
-.jp-note-text{width:100%;box-sizing:border-box;min-height:84px;max-height:170px;resize:vertical;padding:5px 6px;border:2px solid #c9a668;background:#fffdf6;color:#3a2418;font:inherit;line-height:1.5}
+.jp-note-text{width:100%;box-sizing:border-box;flex:0 0 auto;height:84px;min-height:52px;resize:none;padding:5px 6px;border:2px solid #c9a668;background:#fffdf6;color:#3a2418;font:inherit;line-height:1.5}
 .jp-note-text::placeholder{color:#a89878}
-.jp-note-actions{display:flex;gap:6px}
+.jp-note-actions{display:flex;gap:6px;flex:0 0 auto}
 .jp-note-btn{flex:1;padding:4px 6px;border:2px solid #7a4a21;background:#e8c98f;color:#3a2418;font:inherit;font-weight:600;cursor:pointer}
 .jp-note-btn:hover:not(:disabled){background:#f0d8a8}
 .jp-note-btn:disabled{opacity:.6;cursor:default}
-.jp-note-ghost{flex:0 0 auto;background:transparent}
-.jp-note-err{color:#8a2f1c;background:#ffe9e3;border-left:3px solid #d4553b;padding:3px 5px;word-break:break-all}
-.jp-note-body{overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:8px;min-height:0}
-.jp-note-sec{display:flex;flex-direction:column;gap:3px}
-.jp-note-title{font-weight:600;color:#7a4a21;border-bottom:1px dashed #c9a668;padding-bottom:2px}
-.jp-note-item{display:flex;align-items:flex-start;gap:5px;cursor:pointer}
+.jp-note-err{color:#8a2f1c;background:#ffe9e3;border-left:3px solid #d4553b;padding:3px 5px;word-break:break-all;flex:0 0 auto}
+.jp-note-body{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+.jp-note-sec{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.jp-note-todos{flex-grow:0;flex-shrink:0}
+.jp-note-notes{flex:1 1 auto}
+.jp-note-title{display:flex;align-items:center;justify-content:space-between;gap:6px;flex:0 0 auto;font-weight:600;color:#7a4a21;border-bottom:1px dashed #c9a668;padding-bottom:2px}
+.jp-note-copy{flex:0 0 auto;padding:0 5px;border:1px solid #c9a668;background:#f6e6c4;color:#7a4a21;font:inherit;font-size:.85em;line-height:1.4;cursor:pointer}
+.jp-note-copy:hover{background:#efd9ab}
+.jp-note-list{overflow-y:auto;overscroll-behavior:contain;min-height:0;flex:1 1 auto;display:flex;flex-direction:column;gap:3px;padding:2px 0}
+.jp-note-split{flex:0 0 auto;height:9px;margin:2px 0;border-top:2px solid #c9a668;border-bottom:2px solid #c9a668;background:#f0dcb2;cursor:row-resize;display:flex;align-items:center;justify-content:center;touch-action:none;user-select:none;color:#a8926a;font-size:.7em;line-height:1}
+.jp-note-split:hover{background:#e8cf9c}
+.jp-note-item{display:flex;align-items:flex-start;gap:5px}
 .jp-note-check{margin:3px 0 0;flex:0 0 auto}
 .jp-note-label{flex:1;word-break:break-word}
 .jp-note-done .jp-note-label{text-decoration:line-through;color:#8a7a5a}
 .jp-note-meta{display:flex;flex-direction:column;align-items:flex-end;font-size:.86em;color:#7a6a4a;white-space:nowrap}
 .jp-note-count{color:#b4661f}
-.jp-note-line{word-break:break-word}
+.jp-note-line{word-break:break-word;padding-left:2px}
 .jp-note-empty{color:#8a7a5a}
+.jp-note-edit{flex:1;min-width:0;padding:0 4px;border:1px solid #c9a668;background:#fffdf6;color:#3a2418;font:inherit;line-height:1.4}
+.jp-note-menu{position:fixed;z-index:10;display:flex;flex-direction:column;min-width:84px;padding:3px;background:#fdf3d8;border:2px solid #7a4a21;box-shadow:2px 2px 0 rgba(24,34,14,.25)}
+.jp-note-menu button{border:0;background:none;padding:3px 8px;text-align:left;font:inherit;color:#3a2418;cursor:pointer}
+.jp-note-menu button:hover{background:#e8c98f}
+.jp-note-danger{color:#8a2f1c}
+.jp-note-handle{position:absolute;z-index:2;touch-action:none}
+.jp-note-handle-n{left:10px;right:10px;top:-3px;height:8px;cursor:ns-resize}
+.jp-note-handle-s{left:10px;right:10px;bottom:-3px;height:8px;cursor:ns-resize}
+.jp-note-handle-w{top:10px;bottom:10px;left:-3px;width:8px;cursor:ew-resize}
+.jp-note-handle-e{top:10px;bottom:10px;right:-3px;width:8px;cursor:ew-resize}
+.jp-note-handle-ne{top:-4px;right:-4px;width:14px;height:14px;cursor:nesw-resize}
+.jp-note-handle-nw{top:-4px;left:-4px;width:14px;height:14px;cursor:nwse-resize}
+.jp-note-handle-se{bottom:-4px;right:-4px;width:14px;height:14px;cursor:nwse-resize}
+.jp-note-handle-sw{bottom:-4px;left:-4px;width:14px;height:14px;cursor:nesw-resize}
 .jp-picker{pointer-events:auto;z-index:8;line-height:1.4;font-family:'JunimoPixel',ui-monospace,SFMono-Regular,Menlo,"PingFang SC",monospace;font-weight:600;-webkit-font-smoothing:none;text-align:left;min-width:180px;max-width:min(320px,calc(100vw - 24px));max-height:min(240px,40vh);max-height:min(240px,40dvh);overflow-y:auto;overscroll-behavior:contain;box-sizing:border-box;margin:4px 0 2px;padding:4px;border:2px solid #c9a668;background:#fffdf6}
 .jp-picker-item{display:block;width:100%;text-align:left;padding:3px 6px;border:0;background:transparent;color:#3a2418;font:inherit;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
 .jp-picker-item:hover{background:#e8c98f}
@@ -2154,8 +2175,12 @@ window.__ModuleLoader__.load({
      * ------------------------------------------------------------------ */
     const NOTE_KEY = 'dsh-junimo-pet:note:v1';
 
+    const NOTE_DEFAULT = { x: null, y: null, w: 320, h: 470, split: 0.45 };
+    const NOTE_MIN_W = 260;
+    const NOTE_MIN_H = 280;
+
     function loadNote() {
-      const base = { text: '', todos: [], notes: [], updatedAt: 0 };
+      const base = { text: '', todos: [], notes: [], updatedAt: 0, layout: Object.assign({}, NOTE_DEFAULT) };
       try {
         const raw = window.localStorage.getItem(NOTE_KEY);
         if (!raw) return base;
@@ -2175,6 +2200,17 @@ window.__ModuleLoader__.load({
             : [],
           notes: Array.isArray(parsed.notes) ? parsed.notes.filter((item) => typeof item === 'string') : [],
           updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0,
+          layout: (() => {
+            const raw = parsed.layout && typeof parsed.layout === 'object' ? parsed.layout : {};
+            const num = (value, fallback) => (typeof value === 'number' && Number.isFinite(value) ? value : fallback);
+            return {
+              x: typeof raw.x === 'number' && Number.isFinite(raw.x) ? raw.x : null,
+              y: typeof raw.y === 'number' && Number.isFinite(raw.y) ? raw.y : null,
+              w: Math.max(NOTE_MIN_W, num(raw.w, NOTE_DEFAULT.w)),
+              h: Math.max(NOTE_MIN_H, num(raw.h, NOTE_DEFAULT.h)),
+              split: Math.min(0.8, Math.max(0.2, num(raw.split, NOTE_DEFAULT.split))),
+            };
+          })(),
         };
       } catch (error) {
         return base;
@@ -2250,14 +2286,81 @@ window.__ModuleLoader__.load({
       return day + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
     }
 
+    function copyText(text) {
+      const value = String(text || '');
+      if (!value) return Promise.resolve(false);
+      try {
+        if (navigator && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          return navigator.clipboard.writeText(value).then(() => true).catch(() => fallbackCopy(value));
+        }
+      } catch (error) {
+        /* fall through */
+      }
+      return Promise.resolve(fallbackCopy(value));
+    }
+
+    function fallbackCopy(value) {
+      try {
+        const area = document.createElement('textarea');
+        area.value = value;
+        area.setAttribute('readonly', 'readonly');
+        area.style.position = 'fixed';
+        area.style.top = '-1000px';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        const ok = document.execCommand && document.execCommand('copy');
+        area.remove();
+        return Boolean(ok);
+      } catch (error) {
+        return false;
+      }
+    }
+
     function NotePanel({ open, onClose, fontPx }) {
       const [note, setNote] = React.useState(loadNote);
       const [busy, setBusy] = React.useState(false);
       const [error, setError] = React.useState('');
-      const [pos, setPos] = React.useState(null);
       const [now, setNow] = React.useState(Date.now());
+      const [ready, setReady] = React.useState(false);
+      const [editing, setEditing] = React.useState(null);
+      const [draft, setDraft] = React.useState('');
+      const [itemMenu, setItemMenu] = React.useState(null);
+      const [copied, setCopied] = React.useState('');
       const panelRef = React.useRef(null);
+      const bodyRef = React.useRef(null);
+      const noteRef = React.useRef(note);
       const prefs = React.useMemo(() => loadPrefs(), [open]);
+
+      noteRef.current = note;
+      const layout = note.layout;
+
+      const update = (patch) => {
+        setNote((current) => {
+          const next = Object.assign({}, current, patch);
+          noteRef.current = next;
+          saveNote(next);
+          return next;
+        });
+      };
+      /* dragging/resizing runs per pointermove: state only, disk on release */
+      const updateQuiet = (patch) => {
+        setNote((current) => {
+          const next = Object.assign({}, current, patch);
+          noteRef.current = next;
+          return next;
+        });
+      };
+
+      const clampLayout = (next) => {
+        const vw = window.innerWidth || 1200;
+        const vh = window.innerHeight || 800;
+        const w = Math.min(Math.max(NOTE_MIN_W, next.w), Math.max(NOTE_MIN_W, vw - 8));
+        const h = Math.min(Math.max(NOTE_MIN_H, next.h), Math.max(NOTE_MIN_H, vh - 8));
+        const x = Math.min(Math.max(0, next.x), Math.max(0, vw - w));
+        const y = Math.min(Math.max(0, next.y), Math.max(0, vh - h));
+        return { x, y, w, h, split: Math.min(0.8, Math.max(0.2, next.split)) };
+      };
 
       React.useEffect(() => {
         if (!open) return;
@@ -2265,34 +2368,117 @@ window.__ModuleLoader__.load({
         return () => window.clearInterval(timer);
       }, [open]);
 
+      /* first open: sit next to the pet; afterwards use the saved rectangle */
       React.useEffect(() => {
         if (!open) {
-          setPos(null);
+          setReady(false);
           return;
         }
-        const place = () => {
-          const pet = document.querySelector('[data-junimo-pet="root"]');
-          const panel = panelRef.current;
-          if (!pet || !panel) return;
-          if (typeof pet.getBoundingClientRect !== 'function') return;
-          const pb = pet.getBoundingClientRect();
-          const box = panel.getBoundingClientRect();
-          if (!box.width || !box.height) return;
-          setPos(placeNear(pb, box.width, box.height, ['left', 'up', 'right', 'down'], 12));
-        };
-        place();
-        if (typeof ResizeObserver !== 'function') return;
-        const ro = new ResizeObserver(place);
-        if (panelRef.current) ro.observe(panelRef.current);
-        return () => ro.disconnect();
+        const panel = panelRef.current;
+        if (!panel) return;
+        if (typeof layout.x === 'number' && typeof layout.y === 'number') {
+          const fixed = clampLayout(layout);
+          setReady(true);
+          if (fixed.x !== layout.x || fixed.y !== layout.y || fixed.w !== layout.w || fixed.h !== layout.h) update({ layout: fixed });
+          return;
+        }
+        const pet = document.querySelector('[data-junimo-pet="root"]');
+        const box = panel.getBoundingClientRect();
+        if (!pet || !box.width) {
+          setReady(true);
+          return;
+        }
+        const pb = pet.getBoundingClientRect();
+        const spot = placeNear(pb, box.width || layout.w, box.height || layout.h, ['left', 'up', 'right', 'down'], 12);
+        const next = clampLayout({ x: spot.left, y: spot.top, w: layout.w, h: layout.h, split: layout.split });
+        update({ layout: next });
+        setReady(true);
       }, [open]);
 
-      const update = (patch) => {
-        setNote((current) => {
-          const next = Object.assign({}, current, patch);
-          saveNote(next);
-          return next;
-        });
+      /* any click outside the item menu closes it */
+      React.useEffect(() => {
+        if (!itemMenu) return;
+        const close = () => setItemMenu(null);
+        window.addEventListener('pointerdown', close, true);
+        return () => window.removeEventListener('pointerdown', close, true);
+      }, [itemMenu]);
+
+      const beginPointer = (event, onMove, onEnd) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const startX = event.clientX;
+        const startY = event.clientY;
+        const move = (e) => onMove(e, startX, startY);
+        const up = () => {
+          window.removeEventListener('pointermove', move);
+          window.removeEventListener('pointerup', up);
+          if (onEnd) onEnd();
+        };
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', up);
+      };
+
+      /* a panel that has never been placed sits at the fallback corner */
+      const anchored = () =>
+        Object.assign({}, layout, { x: layout.x == null ? 12 : layout.x, y: layout.y == null ? 12 : layout.y });
+
+      const startDrag = (event) => {
+        if (event.button != null && event.button !== 0) return;
+        if (event.target && event.target.closest && event.target.closest('button')) return;
+        const from = anchored();
+        beginPointer(
+          event,
+          (e, sx, sy) => updateQuiet({ layout: clampLayout(Object.assign({}, from, { x: from.x + (e.clientX - sx), y: from.y + (e.clientY - sy) })) }),
+          () => saveNote(noteRef.current),
+        );
+      };
+
+      const startResize = (dir) => (event) => {
+        if (event.button != null && event.button !== 0) return;
+        const from = anchored();
+        beginPointer(
+          event,
+          (e, sx, sy) => {
+            const dx = e.clientX - sx;
+            const dy = e.clientY - sy;
+            let { x, y, w, h } = from;
+            if (dir.indexOf('e') >= 0) w = from.w + dx;
+            if (dir.indexOf('s') >= 0) h = from.h + dy;
+            if (dir.indexOf('w') >= 0) {
+              w = from.w - dx;
+              x = from.x + dx;
+            }
+            if (dir.indexOf('n') >= 0) {
+              h = from.h - dy;
+              y = from.y + dy;
+            }
+            if (w < NOTE_MIN_W) {
+              if (dir.indexOf('w') >= 0) x = from.x + (from.w - NOTE_MIN_W);
+              w = NOTE_MIN_W;
+            }
+            if (h < NOTE_MIN_H) {
+              if (dir.indexOf('n') >= 0) y = from.y + (from.h - NOTE_MIN_H);
+              h = NOTE_MIN_H;
+            }
+            updateQuiet({ layout: clampLayout({ x, y, w, h, split: from.split }) });
+          },
+          () => saveNote(noteRef.current),
+        );
+      };
+
+      const startSplit = (event) => {
+        const body = bodyRef.current;
+        if (!body || typeof body.getBoundingClientRect !== 'function') return;
+        const rect = body.getBoundingClientRect();
+        if (!rect.height) return;
+        beginPointer(
+          event,
+          (e) => {
+            const fraction = (e.clientY - rect.top) / rect.height;
+            updateQuiet({ layout: clampLayout(Object.assign({}, layout, { split: fraction })) });
+          },
+          () => saveNote(noteRef.current),
+        );
       };
 
       const run = () => {
@@ -2331,11 +2517,80 @@ window.__ModuleLoader__.load({
         });
       };
 
+      const flash = (which) => {
+        setCopied(which);
+        window.setTimeout(() => setCopied(''), 1200);
+      };
+
+      const todosText = () =>
+        note.todos.map((item) => (item.done ? '☑ ' : '☐ ') + item.text + (item.due ? ' · ' + dueText(item.due) : '')).join('\n');
+
+      const copyTodos = () => copyText(todosText()).then((ok) => ok && flash('todos'));
+      const copyNotes = () => copyText(note.notes.join('\n')).then((ok) => ok && flash('notes'));
+
+      const startEdit = (kind, id) => {
+        const current = kind === 'todo' ? (note.todos.find((item) => item.id === id) || {}).text : note.notes[id];
+        setDraft(String(current == null ? '' : current));
+        setEditing({ kind, id });
+        setItemMenu(null);
+      };
+
+      const cancelEdit = () => {
+        setEditing(null);
+        setDraft('');
+      };
+
+      const commitEdit = () => {
+        if (!editing) return;
+        const text = draft.trim();
+        if (!text) {
+          cancelEdit();
+          return;
+        }
+        if (editing.kind === 'todo') {
+          update({ todos: note.todos.map((item) => (item.id === editing.id ? Object.assign({}, item, { text }) : item)) });
+        } else {
+          update({ notes: note.notes.map((line, index) => (index === editing.id ? text : line)) });
+        }
+        cancelEdit();
+      };
+
+      const removeItem = (kind, id) => {
+        if (kind === 'todo') update({ todos: note.todos.filter((item) => item.id !== id) });
+        else update({ notes: note.notes.filter((line, index) => index !== id) });
+        setItemMenu(null);
+      };
+
       if (!open) return null;
 
-      const style = pos
-        ? { position: 'fixed', left: pos.left + 'px', top: pos.top + 'px' }
-        : { position: 'fixed', left: '12px', top: '12px', visibility: 'hidden' };
+      const style = {
+        position: 'fixed',
+        left: (layout.x == null ? 12 : layout.x) + 'px',
+        top: (layout.y == null ? 12 : layout.y) + 'px',
+        width: layout.w + 'px',
+        height: layout.h + 'px',
+        fontSize: fontPx + 'px',
+        visibility: ready ? 'visible' : 'hidden',
+      };
+
+      const editInput = () =>
+        h('input', {
+          className: 'jp-note-edit',
+          value: draft,
+          autoFocus: true,
+          onChange: (e) => setDraft(e.target.value),
+          onKeyDown: (e) => {
+            if (e.key === 'Enter') commitEdit();
+            if (e.key === 'Escape') cancelEdit();
+          },
+          onBlur: () => commitEdit(),
+        });
+
+      const openMenu = (kind, id, event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        setItemMenu({ kind, id, x: event.clientX, y: event.clientY });
+      };
 
       return h(
         'div',
@@ -2343,18 +2598,14 @@ window.__ModuleLoader__.load({
           className: 'jp-note',
           ref: panelRef,
           'data-junimo-note': '',
-          style: Object.assign({ fontSize: fontPx + 'px' }, style),
+          style,
           onPointerDown: (e) => e.stopPropagation(),
         },
         h(
           'div',
-          { className: 'jp-note-head' },
+          { className: 'jp-note-head', onPointerDown: startDrag, onContextMenu: (e) => e.preventDefault() },
           h('span', { className: 'jp-note-name' }, '便签'),
-          h(
-            'button',
-            { type: 'button', className: 'jp-note-x', 'aria-label': '关闭', onClick: onClose },
-            '×',
-          ),
+          h('button', { type: 'button', className: 'jp-note-x', 'aria-label': '关闭', onClick: onClose }, '×'),
         ),
         h('textarea', {
           className: 'jp-note-text',
@@ -2366,72 +2617,116 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { className: 'jp-note-actions' },
-          h(
-            'button',
-            {
-              type: 'button',
-              className: 'jp-note-btn',
-              disabled: busy,
-              onClick: run,
-            },
-            busy ? '整理中…' : '一键整理',
-          ),
-          h(
-            'button',
-            {
-              type: 'button',
-              className: 'jp-note-btn jp-note-ghost',
-              onClick: () => {
-                update({ text: '', todos: [], notes: [], updatedAt: 0 });
-                setError('');
-              },
-            },
-            '清空',
-          ),
+          h('button', { type: 'button', className: 'jp-note-btn', disabled: busy, onClick: run }, busy ? '整理中…' : '一键整理'),
         ),
         error ? h('div', { className: 'jp-note-err' }, error) : null,
         h(
           'div',
-          { className: 'jp-note-body' },
+          { className: 'jp-note-body', ref: bodyRef },
           h(
             'div',
-            { className: 'jp-note-sec' },
-            h('div', { className: 'jp-note-title' }, '待办'),
-            note.todos.length
-              ? note.todos.map((item) =>
-                  h(
-                    'label',
-                    { key: item.id, className: 'jp-note-item' + (item.done ? ' jp-note-done' : '') },
-                    h('input', {
-                      type: 'checkbox',
-                      className: 'jp-note-check',
-                      checked: item.done,
-                      onChange: (e) =>
-                        update({
-                          todos: note.todos.map((row) => (row.id === item.id ? Object.assign({}, row, { done: e.target.checked }) : row)),
-                        }),
-                    }),
-                    h('span', { className: 'jp-note-label' }, item.text),
-                    item.due
-                      ? h(
-                          'span',
-                          { className: 'jp-note-meta' },
-                          h('span', { className: 'jp-note-due' }, dueText(item.due)),
-                          item.done ? null : h('span', { className: 'jp-note-count' }, countdownOf(item.due, now)),
-                        )
-                      : null,
-                  ),
-                )
-              : h('div', { className: 'jp-note-empty' }, '暂无'),
+            { className: 'jp-note-sec jp-note-todos', style: { flexBasis: layout.split * 100 + '%' } },
+            h(
+              'div',
+              { className: 'jp-note-title' },
+              h('span', null, '待办'),
+              h(
+                'button',
+                { type: 'button', className: 'jp-note-copy', onClick: copyTodos, title: '复制待办（不含倒计时）' },
+                copied === 'todos' ? '已复制' : '复制',
+              ),
+            ),
+            h(
+              'div',
+              { className: 'jp-note-list' },
+              note.todos.length
+                ? note.todos.map((item) =>
+                    h(
+                      'div',
+                      {
+                        key: item.id,
+                        className: 'jp-note-item' + (item.done ? ' jp-note-done' : ''),
+                        onContextMenu: (e) => openMenu('todo', item.id, e),
+                      },
+                      editing && editing.kind === 'todo' && editing.id === item.id
+                        ? editInput()
+                        : [
+                            h('input', {
+                              key: 'box',
+                              type: 'checkbox',
+                              className: 'jp-note-check',
+                              checked: item.done,
+                              onChange: (e) =>
+                                update({
+                                  todos: note.todos.map((row) => (row.id === item.id ? Object.assign({}, row, { done: e.target.checked }) : row)),
+                                }),
+                            }),
+                            h('span', { key: 'label', className: 'jp-note-label' }, item.text),
+                            item.due
+                              ? h(
+                                  'span',
+                                  { key: 'meta', className: 'jp-note-meta' },
+                                  h('span', { className: 'jp-note-due' }, dueText(item.due)),
+                                  item.done ? null : h('span', { className: 'jp-note-count' }, countdownOf(item.due, now)),
+                                )
+                              : null,
+                          ],
+                    ),
+                  )
+                : h('div', { className: 'jp-note-empty' }, '暂无'),
+            ),
           ),
+          h('div', { className: 'jp-note-split', onPointerDown: startSplit, title: '拖动调整两块的高度' }, h('span', null, '⋯')),
           h(
             'div',
-            { className: 'jp-note-sec' },
-            h('div', { className: 'jp-note-title' }, '记事'),
-            note.notes.length
-              ? note.notes.map((line, index) => h('div', { key: 'n' + index, className: 'jp-note-line' }, line))
-              : h('div', { className: 'jp-note-empty' }, '暂无'),
+            { className: 'jp-note-sec jp-note-notes' },
+            h(
+              'div',
+              { className: 'jp-note-title' },
+              h('span', null, '记事'),
+              h(
+                'button',
+                { type: 'button', className: 'jp-note-copy', onClick: copyNotes },
+                copied === 'notes' ? '已复制' : '复制',
+              ),
+            ),
+            h(
+              'div',
+              { className: 'jp-note-list' },
+              note.notes.length
+                ? note.notes.map((line, index) =>
+                    h(
+                      'div',
+                      {
+                        key: 'n' + index,
+                        className: 'jp-note-line',
+                        onContextMenu: (e) => openMenu('note', index, e),
+                      },
+                      editing && editing.kind === 'note' && editing.id === index ? editInput() : line,
+                    ),
+                  )
+                : h('div', { className: 'jp-note-empty' }, '暂无'),
+            ),
           ),
+        ),
+        itemMenu
+          ? h(
+              'div',
+              {
+                className: 'jp-note-menu',
+                style: {
+                  position: 'fixed',
+                  left: Math.min(itemMenu.x, (window.innerWidth || 1200) - 96) + 'px',
+                  top: Math.min(itemMenu.y, (window.innerHeight || 800) - 70) + 'px',
+                },
+                onPointerDown: (e) => e.stopPropagation(),
+              },
+              h('button', { type: 'button', onClick: () => startEdit(itemMenu.kind, itemMenu.id) }, '编辑'),
+              h('button', { type: 'button', className: 'jp-note-danger', onClick: () => removeItem(itemMenu.kind, itemMenu.id) }, '删除'),
+            )
+          : null,
+        ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'].map((dir) =>
+          h('div', { key: dir, className: 'jp-note-handle jp-note-handle-' + dir, onPointerDown: startResize(dir) }),
         ),
       );
     }
