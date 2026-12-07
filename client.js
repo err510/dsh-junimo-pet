@@ -2532,6 +2532,13 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
       const todosSecRef = React.useRef(null);
       const notesSecRef = React.useRef(null);
       const frozenRef = React.useRef({ todos: 0, notes: 0 });
+      /* 折叠状态下手动拖出来的高度：只活在当前这次折叠里，绝不写回 layout.h */
+      const [collapsedH, setCollapsedH] = React.useState(0);
+      const collapsedHRef = React.useRef(0);
+      const applyCollapsedH = (value) => {
+        collapsedHRef.current = value;
+        setCollapsedH(value);
+      };
       const [draftAllDay, setDraftAllDay] = React.useState(false);
       const [itemMenu, setItemMenu] = React.useState(null);
       const [copied, setCopied] = React.useState('');
@@ -2663,6 +2670,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         const measuredNotes = measureSec(notesSecRef.current);
         if (measuredTodos > 0) frozenRef.current.todos = measuredTodos;
         if (measuredNotes > 0) frozenRef.current.notes = measuredNotes;
+        applyCollapsedH(0);
         update({
           collapsed: Object.assign({}, NOTE_COLLAPSED, current, { [key]: !current[key] }),
           /* 每次折叠/展开都先回到“高度跟随内容”，拖过边框再交回手动 */
@@ -2694,18 +2702,28 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
       const startResize = (dir) => (event) => {
         if (event.button != null && event.button !== 0) return;
         const from = anchored();
+        const collapsedNow = (noteRef.current && noteRef.current.collapsed) || NOTE_COLLAPSED;
+        const shrunk = collapsedNow.panel === true || collapsedNow.todos === true || collapsedNow.notes === true;
         /* 折叠时面板是 auto 高度，先把当前真实高度量下来，拖动才有基准 */
-        if (from.hAuto !== false && panelRef.current) {
-          const measured = Math.round(panelRef.current.getBoundingClientRect().height);
-          if (measured > 0) from.h = measured;
+        const measurePanel = () => {
+          if (!panelRef.current || typeof panelRef.current.getBoundingClientRect !== 'function') return 0;
+          const box = panelRef.current.getBoundingClientRect();
+          return box && isFinite(box.height) ? Math.round(box.height) : 0;
+        };
+        let baseH = from.h;
+        if (shrunk) {
+          /* 折叠态拖出来的高度只是临时值，绝不能覆盖展开时的 layout.h */
+          baseH = collapsedHRef.current || measurePanel() || from.h;
+        } else if (from.hAuto !== false) {
+          const measured = measurePanel();
+          if (measured > 0) baseH = measured;
         }
-        from.hAuto = false;
         beginPointer(
           event,
           (e, sx, sy) => {
             const dx = e.clientX - sx;
             const dy = e.clientY - sy;
-            let { x, y, w, h } = from;
+            let { x, y, w, h } = Object.assign({}, from, { h: baseH });
             if (dir.indexOf('e') >= 0) w = from.w + dx;
             if (dir.indexOf('s') >= 0) h = from.h + dy;
             if (dir.indexOf('w') >= 0) {
@@ -2724,7 +2742,12 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
               if (dir.indexOf('n') >= 0) y = from.y + (from.h - NOTE_MIN_H);
               h = NOTE_MIN_H;
             }
-            updateQuiet({ layout: clampLayout({ x, y, w, h, split: from.split, hAuto: from.hAuto }) });
+            if (shrunk) {
+              applyCollapsedH(h);
+              updateQuiet({ layout: clampLayout(Object.assign({}, from, { x, y, w })) });
+            } else {
+              updateQuiet({ layout: clampLayout({ x, y, w, h, split: from.split, hAuto: false }) });
+            }
           },
           () => saveNote(noteRef.current),
         );
@@ -2891,7 +2914,8 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
       const notesCollapsed = collapsed.notes === true;
       const shrinkToFit = panelCollapsed || todosCollapsed || notesCollapsed;
       /* 面板高度是否跟随内容：折叠时默认跟随，用户一旦拖过边框就交给他自己定 */
-      const autoHeight = shrinkToFit && layout.hAuto !== false;
+      /* 手动拖过边框（折叠态）就不再跟随内容，剩下的区块占满 */
+      const autoHeight = shrinkToFit && layout.hAuto !== false && collapsedH === 0;
       const frozen = frozenRef.current;
       /* 折叠后，另一块保持折叠前的高度；面板高度固定时则让它占满 */
       const keepTodos = autoHeight && frozen.todos > 0 ? { flex: '0 0 ' + frozen.todos + 'px' } : { flex: '1 1 auto' };
@@ -2904,7 +2928,11 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         left: (layout.x == null ? 12 : layout.x) + 'px',
         top: (layout.y == null ? 12 : layout.y) + 'px',
         width: layout.w + 'px',
-        height: autoHeight ? 'auto' : layout.h + 'px',
+        height: autoHeight
+          ? 'auto'
+          : shrinkToFit && collapsedH > 0
+            ? collapsedH + 'px'
+            : layout.h + 'px',
         fontSize: fontPx + 'px',
         visibility: ready ? 'visible' : 'hidden',
       };

@@ -426,12 +426,14 @@ if (editInput) {
   await pointer(southHandle, 'pointerdown', 300, 400);
   await pointer(win, 'pointermove', 300, 470);
   await pointer(win, 'pointerup', 300, 470);
-  check(/px$/.test(panel.style.height), '折叠状态下拖边框也能改成固定高度', panel.style.height);
-  const afterResize = JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').layout;
-  check(afterResize.hAuto === false, '手动拖过高度的标记已保存', String(afterResize.hAuto));
+  const beforeResize = readLayout();
+  check(panel.style.height === beforeResize.h + 70 + 'px', '折叠状态下拖边框也能改高度', panel.style.height + ' vs ' + beforeResize.h);
+  const afterResize = readLayout();
+  check(afterResize.h === beforeResize.h, '折叠态拖拽不污染展开高度', String(afterResize.h));
+  check(afterResize.hAuto === beforeResize.hAuto, '折叠态拖拽不改 hAuto 标记', String(afterResize.hAuto));
+  const notesSecNow2 = document.querySelector('.jp-note-notes');
+  check(notesSecNow2.style.flex === '1 1 auto', '折叠态定高后剩余区块占满，不留白', notesSecNow2.style.flex);
   const todosSecNow = document.querySelector('.jp-note-todos');
-  const notesSecFixed = document.querySelector('.jp-note-notes');
-  check(notesSecFixed.style.flex === '1 1 auto', '手动定高后剩余区块占满，不留白');
   await click(titleOf(todosSecNow));
   check(Boolean(todosSec.querySelector('.jp-note-list')), '再点一次重新展开');
   check(/px$/.test(panel.style.height), '展开后恢复固定高度', panel.style.height);
@@ -665,6 +667,41 @@ if (notesDel) {
 }
 check(document.querySelectorAll('.jp-note-line').length === 0, '右键删除记事清空整块');
 check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').notes || []).length === 0, '记事清空已保存');
+
+/* 17.5 折叠后关掉便签再打开，展开要回到折叠前的高度（回归 m07657） */
+{
+  const before = readLayout();
+  const stub = (el, h) => { el.getBoundingClientRect = () => ({ height: h, width: 300, top: 0, left: 0, right: 300, bottom: h, x: 0, y: 0 }); };
+  const titleOf2 = (sec) => sec.querySelector('.jp-note-title');
+  const todosSec = document.querySelector('.jp-note-todos');
+  stub(todosSec, 200);
+  stub(document.querySelector('.jp-note-notes'), 240);
+  await click(titleOf2(todosSec));
+  const panel = document.querySelector('.jp-note');
+  check(panel.style.height === 'auto', '收起待办后高度跟随内容', panel.style.height);
+
+  const south = document.querySelector('.jp-note-handle-s');
+  await pointer(south, 'pointerdown', 300, 400);
+  await pointer(win, 'pointermove', 300, 460);
+  await pointer(win, 'pointerup', 300, 460);
+  check(readLayout().h === before.h, '折叠态拖拽没有改掉展开高度', String(readLayout().h));
+
+  await click(document.querySelector('.jp-note-x'));
+  check(!document.querySelector('.jp-note'), '关闭后便签隐藏');
+
+  await act(async () => {
+    document.querySelector('.jp-pet').dispatchEvent(new win.MouseEvent('contextmenu', { bubbles: true, clientX: 400, clientY: 300 }));
+  });
+  await flush();
+  await click([...document.querySelectorAll('button')].find((b) => b.textContent.trim() === '便签'));
+  await flush(120);
+  const panel2 = document.querySelector('.jp-note');
+  check(Boolean(panel2), '重新打开便签');
+  check(!document.querySelector('.jp-note-todos .jp-note-list'), '重新打开时仍是折叠态', panel2.style.height);
+  check(/^(auto|\d+px)$/.test(panel2.style.height), '折叠态高度要么跟内容、要么是拖过的值', panel2.style.height);
+  await click(titleOf2(document.querySelector('.jp-note-todos')));
+  check(panel2.style.height === before.h + 'px', '展开后高度回到折叠前', panel2.style.height + ' vs ' + before.h);
+}
 
 /* 18. 重挂载（≈重启）后 allDay 不丢 */
 {
