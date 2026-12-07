@@ -1233,7 +1233,23 @@ window.__ModuleLoader__.load({
 .jp-note-split::after{content:'';position:absolute;left:0;right:0;top:-6px;bottom:-6px}
 .jp-note-split:hover{background:#a8874a}
 .jp-note-item{display:flex;align-items:center;gap:6px}
-.jp-note-check{margin:0;flex:0 0 auto}
+.jp-note-check,.jp-note-allday-box{
+  appearance:none;-webkit-appearance:none;margin:0;flex:0 0 auto;
+  width:16px;height:16px;box-sizing:border-box;
+  border:2px solid #8a6b3a;border-radius:0;
+  background-color:#fffdf6;
+  box-shadow:inset 1px 1px 0 #e4d3b4,1px 1px 0 #dcc49a;
+  cursor:pointer;image-rendering:pixelated;
+}
+.jp-note-check:hover,.jp-note-allday-box:hover{border-color:#6f5429;background-color:#fff8e8}
+.jp-note-check:checked,.jp-note-allday-box:checked{
+  background-color:#c9a668;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='6' height='6' shape-rendering='crispEdges'><g fill='%233a2418'><rect x='1' y='3' width='1' height='1'/><rect x='2' y='4' width='1' height='1'/><rect x='3' y='3' width='1' height='1'/><rect x='4' y='2' width='1' height='1'/><rect x='5' y='1' width='1' height='1'/></g></svg>");
+  background-repeat:no-repeat;background-position:center;background-size:12px 12px;
+  box-shadow:inset 1px 1px 0 #a8874a,1px 1px 0 #dcc49a;
+}
+.jp-note-check:focus-visible,.jp-note-allday-box:focus-visible{outline:2px solid #8fbf5a;outline-offset:1px}
+.jp-note-done .jp-note-check:checked{background-color:#b8a888}
 .jp-note-label{flex:1;min-width:0;word-break:break-word}
 .jp-note-done .jp-note-label{text-decoration:line-through;color:#8a7a5a}
 .jp-note-pill{flex:0 0 auto;display:inline-block;box-sizing:border-box;padding:0 5px;border:1px solid #dcc49a;border-radius:3px;background:#f3e6cb;color:#7a6444;font-size:.84em;line-height:1.6;text-align:center;white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -1248,7 +1264,7 @@ window.__ModuleLoader__.load({
 .jp-note-list-editing{display:flex;flex-direction:column;overflow:hidden}
 .jp-note-editing-block{display:flex;flex-direction:column;gap:4px;width:100%;flex:1 1 auto;min-height:0}
 .jp-note-allday{flex:0 0 auto;display:inline-flex;align-items:center;gap:2px;font-size:.82em;color:#7a6444;white-space:nowrap;cursor:pointer}
-.jp-note-allday-box{margin:0;flex:0 0 auto}
+
 .jp-note-editwrap{display:flex;flex-direction:column;width:100%;flex:1 1 auto;min-height:0}
 .jp-note-editwrap .jp-note-grip{position:static;left:auto;right:auto;bottom:auto;height:9px;margin-top:2px;border-top:1px dashed #d8bf8f}
 .jp-note-edit-area{width:100%;box-sizing:border-box;min-height:48px;flex:1 1 auto;resize:none;padding:4px;border:1px solid #c9a668;background:#fffdf6;color:#3a2418;font:inherit;line-height:1.5}

@@ -380,6 +380,28 @@ if (editInput) {
   check(Boolean(track) && /background/.test(track), '轨道也上了色');
 }
 
+/* 14.15 勾选框也是像素风 */
+{
+  const rules = [...document.styleSheets]
+    .flatMap((sheet) => {
+      try {
+        return [...sheet.cssRules];
+      } catch (e) {
+        return [];
+      }
+    })
+    .map((rule) => rule.cssText);
+  const box = rules.find((t) => t.includes('.jp-note-check') && t.includes('appearance'));
+  check(Boolean(box), '勾选框有自定义样式');
+  check(Boolean(box) && /appearance:\s*none/.test(box), '关掉了系统默认外观');
+  check(Boolean(box) && /border-radius:\s*0/.test(box), '勾选框是方角');
+  check(Boolean(box) && /width:\s*16px/.test(box) && /border:\s*2px/.test(box), '勾选框是 16px、2px 描边', box && box.slice(0, 60));
+  const checkedRule = rules.find((t) => t.includes(':checked') && t.includes('background-image'));
+  check(Boolean(checkedRule) && /svg/.test(checkedRule), '勾选后是像素勾（内嵌 SVG）');
+  const native = document.querySelector('.jp-note-check');
+  check(Boolean(native) && native.tagName === 'INPUT' && native.type === 'checkbox', '仍然是原生 checkbox，可键盘操作');
+}
+
 /* 14.2 全天用勾选框，不再靠 00:00 猜 */
 {
   const wholeRow = [...document.querySelectorAll('.jp-note-item')].find((n) => (n.textContent || '').includes('买猫粮'));
