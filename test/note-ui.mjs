@@ -811,6 +811,45 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   await flush(60);
 }
 
+/* 17.9 靠底边时向上展开，收起后回到原位（回归 m07862） */
+{
+  const panel = document.querySelector('.jp-note');
+  const vh = win.innerHeight;
+  panel.getBoundingClientRect = () => {
+    const top = parseInt(panel.style.top, 10) || 0;
+    const height = panel.querySelector('.jp-note-body') ? readLayout().h : 40;
+    return { top, height, bottom: top + height, left: 0, right: 0, width: 300, x: 0, y: top };
+  };
+  const head = document.querySelector('.jp-note-head');
+  await pointer(head, 'pointerdown', 300, 300);
+  await pointer(win, 'pointerup', 300, 300);
+  check(!panel.querySelector('.jp-note-body'), '收起成一条标题栏');
+
+  /* 把标题栏拖到 y=600（不是最底端，才能区分“贴底”和“贴标题栏底边”） */
+  const startTop = parseInt(panel.style.top, 10);
+  await pointer(head, 'pointerdown', 300, 300);
+  await pointer(win, 'pointermove', 300, 300 + (600 - startTop));
+  await pointer(win, 'pointerup', 300, 300 + (600 - startTop));
+  check(parseInt(panel.style.top, 10) === 600, '标题栏停在 y=600', panel.style.top);
+
+  await pointer(head, 'pointerdown', 305, 605);
+  await pointer(win, 'pointerup', 305, 605);
+  await flush(60);
+  const expandedTop = parseInt(panel.style.top, 10);
+  const panelH = readLayout().h;
+  check(expandedTop + panelH === 640, '向上展开，底边钉在标题栏底边', expandedTop + ' + ' + panelH + ' vs 640');
+
+  await pointer(head, 'pointerdown', 305, expandedTop + 5);
+  await pointer(win, 'pointerup', 305, expandedTop + 5);
+  await flush(60);
+  check(parseInt(panel.style.top, 10) === 600, '再收起，标题栏回到原来那一行', panel.style.top);
+
+  await pointer(head, 'pointerdown', 305, 605);
+  await pointer(win, 'pointerup', 305, 605);
+  await flush(60);
+  check(Boolean(panel.querySelector('.jp-note-body')), '最后把面板展开，留给后面的用例');
+}
+
 /* 18. 重挂载（≈重启）后 allDay 不丢 */
 {
   await act(async () => { root.unmount(); });
