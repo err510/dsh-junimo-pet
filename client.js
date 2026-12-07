@@ -2665,11 +2665,12 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
       const toggleCollapsed = (key) => {
         const current = (noteRef.current && noteRef.current.collapsed) || {};
         const layoutNow = (noteRef.current && noteRef.current.layout) || NOTE_DEFAULT;
-        /* 折叠前把两块的真实高度记下来，另一块才好保持原样 */
+        /* 折叠前把两块的真实高度记下来，另一块才好保持原样；
+           已经收起的块量到的是标题条，不能拿它覆盖原高度 */
         const measuredTodos = measureSec(todosSecRef.current);
         const measuredNotes = measureSec(notesSecRef.current);
-        if (measuredTodos > 0) frozenRef.current.todos = measuredTodos;
-        if (measuredNotes > 0) frozenRef.current.notes = measuredNotes;
+        if (current.todos !== true && measuredTodos > 0) frozenRef.current.todos = measuredTodos;
+        if (current.notes !== true && measuredNotes > 0) frozenRef.current.notes = measuredNotes;
         applyCollapsedH(0);
         update({
           collapsed: Object.assign({}, NOTE_COLLAPSED, current, { [key]: !current[key] }),

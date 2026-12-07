@@ -703,6 +703,43 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   check(panel2.style.height === before.h + 'px', '展开后高度回到折叠前', panel2.style.height + ' vs ' + before.h);
 }
 
+/* 17.6 两块都折叠后重开，先展开的那块要回到自己的原高度（回归 m07725） */
+{
+  const before = readLayout();
+  const stub = (el, h) => {
+    el.getBoundingClientRect = () => {
+      const hh = el.querySelector('.jp-note-list') ? h : 24;
+      return { height: hh, width: 300, top: 0, left: 0, right: 300, bottom: hh, x: 0, y: 0 };
+    };
+  };
+  const titleOf3 = (sec) => sec.querySelector('.jp-note-title');
+  const todosSec = document.querySelector('.jp-note-todos');
+  const notesSec = document.querySelector('.jp-note-notes');
+  stub(todosSec, 200);
+  stub(notesSec, 240);
+  await click(titleOf3(todosSec));
+  await click(titleOf3(notesSec));
+  check(!document.querySelector('.jp-note-list'), '两块都收起了');
+
+  await click(document.querySelector('.jp-note-x'));
+  await act(async () => {
+    document.querySelector('.jp-pet').dispatchEvent(new win.MouseEvent('contextmenu', { bubbles: true, clientX: 400, clientY: 300 }));
+  });
+  await flush();
+  await click([...document.querySelectorAll('button')].find((b) => b.textContent.trim() === '便签'));
+  await flush(120);
+
+  const todosNow = document.querySelector('.jp-note-todos');
+  await click(titleOf3(todosNow));
+  check(todosNow.style.flex === '0 0 200px', '先展开的那块回到自己的原高度', todosNow.style.flex);
+
+  const notesNow = document.querySelector('.jp-note-notes');
+  await click(titleOf3(notesNow));
+  const panel = document.querySelector('.jp-note');
+  check(panel.style.height === before.h + 'px', '两块都展开后回到折叠前的高度', panel.style.height + ' vs ' + before.h);
+  check(todosNow.style.flexBasis === before.split * 100 + '%', '分栏比例恢复', todosNow.style.flexBasis);
+}
+
 /* 18. 重挂载（≈重启）后 allDay 不丢 */
 {
   await act(async () => { root.unmount(); });
