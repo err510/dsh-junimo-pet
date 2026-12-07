@@ -453,8 +453,8 @@ const ORGANIZE_PROMPT = [
   '你是整理助手。用户随手记下一些碎片内容，你把它整理成结构化的结果。',
   '规则：',
   '- todos：只放需要动手做的事。每条一句话，动词开头，不超过 24 个汉字。',
-  '- due：原文里有明确时间（几点、明天、周三、12月8日、下周一…）就换算成绝对时间，',
-  '  格式 "YYYY-MM-DDTHH:mm:ss"；只说了日期没说时刻，用当天 09:00；完全没提时间就填 null。',
+  '- due：只说到了日期（明天、周三、12月9日、下周一）→ 写 "YYYY-MM-DD"，不要编时刻；',
+  '  说到了具体时刻（下午四点、9:30）→ 写 "YYYY-MM-DDTHH:mm"；完全没提日期和时间 → null。',
   '- 同一件事不要拆成两条，也不要把一句寒暄变成待办。',
   '- notes：不需要动手、但值得记住的内容，整理成简明的句子，最多 3 条，每条不超过 30 个汉字。',
   '- 不要编造原文没有的信息，不要输出任何解释或客套话。',
@@ -462,7 +462,8 @@ const ORGANIZE_PROMPT = [
   '',
   '关于时间，务必遵守：',
   '- 下面给出的“当前时间”就是用户的本地时间，所有日期都以它为准，不要换算成 UTC。',
-  '- due 一律写本地时间，不要带 Z、不要带时区偏移，形如 2026-01-01T16:00:00。',
+  '- due 一律写本地时间，不要带 Z、不要带时区偏移。',
+  '- 原文没提几点，就不要写时刻（写 2026-12-09，而不是 2026-12-09T09:00）；写了时刻反而会变成“上午九点”。',
   '- “下午四点”“四点”指今天的 16:00；如果今天的这个时刻已经过去，就用明天。',
   '- “明天”“后天”“周三”“下周一”按下面给出的日期换算。',
   '- 只有原文明确写了“昨天”或更早的日期，才使用过去的日期。',
@@ -508,6 +509,34 @@ function fixDue(raw, nowMs, noteText) {
   return new Date(at).toISOString();
 }
 
+const TIME_WORDS = /(点|时|分|上午|下午|中午|早上|早晨|凌晨|晚上|傍晚|夜里|点半|点整|AM|PM)/i;
+
+/* due 有三种形态：只有日期（全天）、日期+时刻、空。
+   模型偶尔会把“只有日期”写成当天 09:00，这里把它识别回全天。 */
+function parseDue(raw, nowMs, noteText) {
+  const text = String(raw == null ? '' : raw).trim();
+  if (!text || text === 'null') return { due: null, allDay: false };
+
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  if (dateOnly) {
+    const local = new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]), 0, 0, 0, 0);
+    if (isNaN(local.getTime())) return { due: null, allDay: false };
+    return { due: local.toISOString(), allDay: true };
+  }
+
+  const due = fixDue(text, nowMs, noteText);
+  if (!due) return { due: null, allDay: false };
+  const at = new Date(due);
+  const midnight = at.getHours() === 0 && at.getMinutes() === 0;
+  const nineSharp = at.getHours() === 9 && at.getMinutes() === 0;
+  const saidTime = TIME_WORDS.test(String(noteText || ''));
+  if (midnight || (nineSharp && !saidTime)) {
+    const local = new Date(at.getFullYear(), at.getMonth(), at.getDate(), 0, 0, 0, 0);
+    return { due: local.toISOString(), allDay: true };
+  }
+  return { due, allDay: false };
+}
+
 function parseOrganized(raw, nowMs, noteText) {
   const text = String(raw || '').trim();
   if (!text) return null;
@@ -528,8 +557,8 @@ function parseOrganized(raw, nowMs, noteText) {
       if (!item || typeof item !== 'object') return null;
       const text = typeof item.text === 'string' ? item.text.trim() : '';
       if (!text) return null;
-      const due = fixDue(item.due, nowMs, noteText);
-      return { text: clip(text, 60), due };
+      const parsed = parseDue(item.due, nowMs, noteText);
+      return { text: clip(text, 60), due: parsed.due, allDay: parsed.allDay };
     })
     .filter(Boolean)
     .slice(0, 30);

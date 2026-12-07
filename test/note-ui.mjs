@@ -73,6 +73,8 @@ let reply = {
   ok: true,
   todos: [
     { text: '下午四点开会', due: new Date(Date.now() + 90_000).toISOString() },
+    { text: '买猫粮', due: new Date(new Date().setHours(0, 0, 0, 0)).toISOString(), allDay: true },
+    { text: '交房租', due: new Date(new Date().setHours(0, 0, 0, 0) + 86_400_000).toISOString(), allDay: true },
     { text: '检查数据有没有脱敏', due: null },
   ],
   notes: ['今天下雨了，睡得很好'],
@@ -165,20 +167,38 @@ check(calls[0] && typeof calls[0].body.local === 'string' && /UTC[+-]\d{2}:\d{2}
 check(calls[0] && typeof calls[0].body.tomorrow === 'string', '带上明天的日期');
 
 const boxes = [...document.querySelectorAll('.jp-note-check')];
-check(boxes.length === 2, '待办渲染成 2 个 checkbox', '实际 ' + boxes.length);
+check(boxes.length === 4, '待办渲染成 4 个 checkbox', '实际 ' + boxes.length);
 const order = [...document.querySelectorAll('.jp-note-label')].map((n) => n.textContent.trim());
-check(order[0] === '下午四点开会', '有时间的待办排在最前（紧急度）', JSON.stringify(order));
+check(order[0] === '买猫粮', '今天全天的待办排最前（最早）', JSON.stringify(order));
+check(order[order.length - 1] === '检查数据有没有脱敏', '没有时间的排最后', JSON.stringify(order));
 const meta = [...document.querySelectorAll('.jp-note-count')].map((n) => n.textContent.trim());
-check(meta.length === 1 && /后$/.test(meta[0]), '有时间的待办显示倒计时', JSON.stringify(meta));
-const due = [...document.querySelectorAll('.jp-note-due')].map((n) => n.textContent.trim());
-check(due.length === 1 && /今天|月/.test(due[0]), '显示具体日期时间', JSON.stringify(due));
+check(meta.length === 3, '三条有时限的待办都有倒计时', JSON.stringify(meta));
+check(meta.includes('全天'), '今天的全天待办显示“全天”', JSON.stringify(meta));
+check(meta.includes('1天后'), '明天的全天待办显示“1天后”', JSON.stringify(meta));
+check(meta.some((t) => /秒后$/.test(t)), '有具体时刻的显示精确倒计时', JSON.stringify(meta));
+check(document.querySelectorAll('.jp-note-due').length === 0, '日期时间默认不显示');
+const dueRow = [...document.querySelectorAll('.jp-note-item')].find((n) => n.querySelector('.jp-note-count'));
+if (dueRow) {
+  await act(async () => {
+    dueRow.dispatchEvent(new win.MouseEvent('mouseover', { bubbles: true, clientX: 420, clientY: 300 }));
+  });
+  await flush();
+  const tip = document.querySelector('.jp-note-tip');
+  check(Boolean(tip) && /今天|月/.test(tip.textContent), '鼠标移上去显示日期时间气泡', tip && tip.textContent);
+  await act(async () => {
+    dueRow.dispatchEvent(new win.MouseEvent('mouseout', { bubbles: true }));
+  });
+  await flush();
+  check(!document.querySelector('.jp-note-tip'), '鼠标移开气泡消失');
+}
 const lines = [...document.querySelectorAll('.jp-note-line')].map((n) => n.textContent.trim());
 check(lines.length === 1 && lines[0].includes('睡得很好'), '记事渲染出来了', JSON.stringify(lines));
 
 /* 5.5 倒计时每秒刷新 */
-const tickBefore = document.querySelector('.jp-note-count')?.textContent;
+const tickChip = () => [...document.querySelectorAll('.jp-note-count')].find((n) => /秒后$/.test(n.textContent));
+const tickBefore = tickChip()?.textContent;
 await flush(1100);
-const tickAfter = document.querySelector('.jp-note-count')?.textContent;
+const tickAfter = tickChip()?.textContent;
 check(Boolean(tickBefore) && Boolean(tickAfter) && tickBefore !== tickAfter, '倒计时在走', tickBefore + ' → ' + tickAfter);
 
 /* 6. 勾选：完成的自动沉到最下面 */
@@ -194,13 +214,14 @@ if (firstBox) {
   const labelsNow = [...document.querySelectorAll('.jp-note-label')].map((n) => n.textContent.trim());
   check(labelsNow[labelsNow.length - 1] === '下午四点开会', '完成的待办沉到最下面', JSON.stringify(labelsNow));
   check(Boolean(document.querySelector('.jp-note-done')), '勾选后有完成样式');
-  check(!document.querySelector('.jp-note-count'), '完成的待办不再显示倒计时');
+  const doneRowNow = rowOf('下午四点开会');
+  check(doneRowNow && !doneRowNow.querySelector('.jp-note-count'), '完成的待办不再显示倒计时');
   const secondBox = (rowOf('检查数据有没有脱敏') || {}).querySelector && rowOf('检查数据有没有脱敏').querySelector('.jp-note-check');
   if (secondBox) {
     await act(async () => { secondBox.dispatchEvent(new win.MouseEvent('click', { bubbles: true })); });
     await flush();
     const saved2 = JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}');
-    check(saved2.todos.length === 2 && saved2.todos.filter((t) => t.done).length === 2, '第二条也能勾选并保存');
+    check(saved2.todos.length === 4 && saved2.todos.filter((t) => t.done).length === 2, '第二条也能勾选并保存');
   }
 }
 
@@ -217,7 +238,8 @@ const runAgain = byText('button', '一键整理');
 if (runAgain) await click(runAgain);
 await flush(120);
 const merged = JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}');
-check(merged.todos.length === 3, '再次整理不清空旧待办，只追加新的', JSON.stringify(merged.todos.map((t) => t.text)));
+check(merged.todos.length === 4, '再次整理不清空旧待办（4 条都在）', JSON.stringify(merged.todos.map((t) => t.text)));
+check(merged.todos.some((t) => t.text === '交房租'), '原有的“交房租”没被清掉');
 check(merged.todos.filter((t) => t.text.includes('检查数据')).length === 1, '重合的待办合并成一条，不重复');
 check(merged.todos.some((t) => t.text === '买猫粮'), '新待办被追加');
 check(merged.todos.filter((t) => t.done).length === 2, '再次整理后勾选状态不丢');
@@ -342,13 +364,11 @@ if (editInput) {
 const rowWithDue = [...document.querySelectorAll('.jp-note-item')].find((n) => n.querySelector('.jp-note-count'));
 if (rowWithDue) {
   const kids = [...rowWithDue.children].map((n) => n.className);
-  check(kids.join(',').indexOf('jp-note-label') >= 0 && kids.join(',').indexOf('jp-note-due') >= 0 && kids.join(',').indexOf('jp-note-count') >= 0, '事项、时间、倒计时是同一行的兄弟节点', kids.join(' | '));
+  check(kids.join(',').indexOf('jp-note-label') >= 0 && kids.join(',').indexOf('jp-note-count') >= 0, '事项和倒计时是同一行的兄弟节点', kids.join(' | '));
   check(!rowWithDue.querySelector('.jp-note-meta'), '不再用上下堆叠的 meta 容器');
   const chip = rowWithDue.querySelector('.jp-note-count');
   check(chip.tagName === 'SPAN' && chip.getAttribute('role') === null, '倒计时只是文字，不是按钮');
-  const duePill = rowWithDue.querySelector('.jp-note-due');
-  check(Boolean(duePill) && duePill.classList.contains('jp-note-pill'), '日期时间也是小药丸');
-  check(chip.classList.contains('jp-note-pill'), '倒计时和日期时间是同一套药丸样式');
+  check(chip.classList.contains('jp-note-pill'), '倒计时是小药丸');
   const cssText = [...document.styleSheets]
     .flatMap((sheet) => {
       try {
@@ -444,6 +464,44 @@ if (area) {
   check(Boolean(reopened) && parseInt(reopened.style.height, 10) === savedLayout.editArea, '再次打开时沿用记住的高度', reopened && reopened.style.height);
   const cancelBtn = [...document.querySelectorAll('.jp-note-editing-actions button')].find((b) => b.textContent.trim() === '取消');
   if (cancelBtn) await click(cancelBtn);
+}
+
+/* 16.5 鼠标移到便签上，不能弹出宠物摘要卡片 */
+{
+  const hooks = win.__junimoTestHooks;
+  check(Boolean(hooks && hooks.put), '有测试钩子可以塞一张卡片');
+  if (hooks && hooks.put) {
+    await act(async () => {
+      hooks.put({
+        dialog: { title: '祝尼魔', line: '刚整理完一批东西。', points: [], at: Date.now() },
+        pinnedUntil: 0,
+        dismissedAt: 0,
+        closedAt: 0,
+      });
+    });
+    await flush();
+    const dlg = document.querySelector('.jp-dlg');
+    check(Boolean(dlg), '摘要卡片已挂载');
+    const hiddenNow = () => {
+      const box = document.querySelector('.jp-dlg');
+      return !box || box.className.includes('jp-dlg-hidden');
+    };
+    check(hiddenNow(), '没悬停时卡片是隐藏的');
+    const notePanel = document.querySelector('.jp-note');
+    await act(async () => {
+      notePanel.dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true }));
+    });
+    await flush();
+    check(hiddenNow(), '鼠标移到便签上不弹卡片');
+    const petEl = document.querySelector('.jp-pet');
+    if (petEl) {
+      await act(async () => {
+        petEl.dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true }));
+      });
+      await flush();
+      check(!hiddenNow(), '鼠标移到祝尼魔身上才弹卡片');
+    }
+  }
 }
 
 /* 17. 右键删除记事 = 清空整块 */

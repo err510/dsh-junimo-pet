@@ -1222,7 +1222,7 @@ window.__ModuleLoader__.load({
 .jp-note-label{flex:1;min-width:0;word-break:break-word}
 .jp-note-done .jp-note-label{text-decoration:line-through;color:#8a7a5a}
 .jp-note-pill{flex:0 0 auto;display:inline-block;box-sizing:border-box;padding:0 5px;border:1px solid #dcc49a;border-radius:3px;background:#f3e6cb;color:#7a6444;font-size:.84em;line-height:1.6;text-align:center;white-space:nowrap;font-variant-numeric:tabular-nums}
-.jp-note-due{width:6.6em}
+.jp-note-tip{position:fixed;z-index:2147483002;padding:1px 6px;border:1px solid #c9a668;background:#fffdf6;color:#3a2418;font-size:.85em;line-height:1.6;white-space:nowrap;box-shadow:2px 2px 0 rgba(58,36,24,.18);pointer-events:none}
 .jp-note-count{width:7em;font-weight:700;background:#f7e8c8;color:#8a5a1c}
 .jp-note-over{background:#fbe3d8;border-color:#e3b6a3;color:#a03d22}
 .jp-note-line{word-break:break-word;padding-left:2px}
@@ -1948,7 +1948,12 @@ window.__ModuleLoader__.load({
             style,
             ref: rootRef,
             'data-junimo-pet': 'root',
-            onPointerEnter: () => setHover(true),
+            /* 只有指针真的落在宠物或摘要卡片上才算“悬停”；
+               便签、菜单、气泡这些同属 root 的浮层不能算 */
+            onPointerOver: (event) => {
+              const target = event.target;
+              setHover(Boolean(target && target.closest && target.closest('.jp-pet, .jp-dlg')));
+            },
             onPointerLeave: () => {
               setHover(false);
               if (store.get().closedAt) store.set({ closedAt: 0 });
@@ -2169,6 +2174,7 @@ window.__ModuleLoader__.load({
             open: noteOpen,
             onClose: () => setNoteOpen(false),
             fontPx: Math.max(11, Math.round(size * 0.13)),
+            onHoverLeave: () => setHover(false),
           }),
           h(
             'button',
@@ -2287,12 +2293,13 @@ window.__ModuleLoader__.load({
         const text = String((item && item.text) || '').trim();
         if (!text) return;
         const due = (item && item.due) || null;
+        const allDay = Boolean(item && item.allDay);
         const hit = out.findIndex((row) => sameItem(row.text, text));
         if (hit >= 0) {
-          out[hit] = Object.assign({}, out[hit], { text, due: due || out[hit].due });
+          out[hit] = Object.assign({}, out[hit], due ? { text, due, allDay } : { text });
           return;
         }
-        out.push({ id: 't' + stamp + '-' + index + '-' + Math.random().toString(36).slice(2, 6), text, due, done: false });
+        out.push({ id: 't' + stamp + '-' + index + '-' + Math.random().toString(36).slice(2, 6), text, due, allDay, done: false });
       });
       return out;
     }
@@ -2369,8 +2376,18 @@ window.__ModuleLoader__.load({
     }
 
     /* "3 小时后" / "已过期 12 分钟" — recomputed every second while open */
-    function countdownOf(due, now) {
+    function dayCountdown(due, now) {
+      const at = Date.parse(due);
+      if (!isFinite(at)) return '';
+      const startOf = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+      const days = Math.round((startOf(new Date(at)) - startOf(new Date(now))) / 86400000);
+      if (days === 0) return '全天';
+      return days > 0 ? days + '天后' : '超' + -days + '天';
+    }
+
+    function countdownOf(due, now, allDay) {
       if (!due) return '';
+      if (allDay) return dayCountdown(due, now);
       const at = Date.parse(due);
       if (!isFinite(at)) return '';
       const overdue = at < now;
@@ -2384,7 +2401,7 @@ window.__ModuleLoader__.load({
       return overdue ? '超' + label : label + '后';
     }
 
-    function dueText(due) {
+    function dueText(due, allDay) {
       const at = Date.parse(due);
       if (!isFinite(at)) return '';
       const d = new Date(at);
@@ -2392,6 +2409,7 @@ window.__ModuleLoader__.load({
       const today = new Date();
       const sameDay = d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth() && d.getDate() === today.getDate();
       const day = sameDay ? '今天' : d.getMonth() + 1 + '月' + d.getDate() + '日';
+      if (allDay) return day + ' · 全天';
       return day + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
     }
 
@@ -2446,7 +2464,7 @@ window.__ModuleLoader__.load({
       return new Date(at).toISOString();
     }
 
-    function NotePanel({ open, onClose, fontPx }) {
+    function NotePanel({ open, onClose, fontPx, onHoverLeave }) {
       const [note, setNote] = React.useState(loadNote);
       const [busy, setBusy] = React.useState(false);
       const [error, setError] = React.useState('');
@@ -2455,6 +2473,7 @@ window.__ModuleLoader__.load({
       const [editing, setEditing] = React.useState(null);
       const [draft, setDraft] = React.useState('');
       const [draftDue, setDraftDue] = React.useState('');
+      const [dueTip, setDueTip] = React.useState(null);
       const [itemMenu, setItemMenu] = React.useState(null);
       const [copied, setCopied] = React.useState('');
       const [confirming, setConfirming] = React.useState('');
@@ -2709,7 +2728,7 @@ window.__ModuleLoader__.load({
         if (kind === 'todo') {
           const row = note.todos.find((item) => item.id === id) || {};
           setDraft(String(row.text == null ? '' : row.text));
-          setDraftDue(toLocalInput(row.due));
+          setDraftDue(row.allDay ? toLocalInput(row.due).slice(0, 10) + 'T00:00' : toLocalInput(row.due));
         } else {
           /* 记事是一整块，编辑的是全部内容 */
           setDraft(note.notes.join('\n'));
@@ -2734,8 +2753,10 @@ window.__ModuleLoader__.load({
             return;
           }
           const due = fromLocalInput(draftDue);
+          const at = due ? new Date(due) : null;
+          const allDay = Boolean(at) && at.getHours() === 0 && at.getMinutes() === 0;
           update({
-            todos: note.todos.map((item) => (item.id === editing.id ? Object.assign({}, item, { text, due }) : item)),
+            todos: note.todos.map((item) => (item.id === editing.id ? Object.assign({}, item, { text, due, allDay }) : item)),
           });
         } else {
           const lines = draft
@@ -2844,7 +2865,20 @@ window.__ModuleLoader__.load({
           'data-junimo-note': '',
           style,
           onPointerDown: (e) => e.stopPropagation(),
+          onPointerEnter: () => {
+            if (typeof onHoverLeave === 'function') onHoverLeave();
+          },
         },
+        dueTip
+          ? h(
+              'div',
+              {
+                className: 'jp-note-tip',
+                style: { left: dueTip.x + 14 + 'px', top: Math.max(4, dueTip.y - 28) + 'px' },
+              },
+              dueTip.text,
+            )
+          : null,
         h(
           'div',
           { className: 'jp-note-head', onPointerDown: startDrag, onContextMenu: (e) => e.preventDefault() },
@@ -2911,6 +2945,13 @@ window.__ModuleLoader__.load({
                         key: item.id,
                         className: 'jp-note-item' + (item.done ? ' jp-note-done' : ''),
                         onContextMenu: (e) => openMenu('todo', item.id, e),
+                        onMouseEnter: (e) => {
+                          if (item.due) setDueTip({ text: dueText(item.due, item.allDay), x: e.clientX, y: e.clientY });
+                        },
+                        onMouseMove: (e) => {
+                          setDueTip((tip) => (tip ? Object.assign({}, tip, { x: e.clientX, y: e.clientY }) : tip));
+                        },
+                        onMouseLeave: () => setDueTip(null),
                       },
                       editing && editing.kind === 'todo' && editing.id === item.id
                         ? todoEditor()
@@ -2926,12 +2967,11 @@ window.__ModuleLoader__.load({
                                 }),
                             }),
                             h('span', { key: 'label', className: 'jp-note-label' }, item.text),
-                            item.due ? h('span', { key: 'due', className: 'jp-note-due jp-note-pill' }, dueText(item.due)) : null,
                             item.due && !item.done
                               ? h(
                                   'span',
                                   { key: 'count', className: 'jp-note-count jp-note-pill' + (isOverdue(item.due, now) ? ' jp-note-over' : '') },
-                                  countdownOf(item.due, now),
+                                  countdownOf(item.due, now, item.allDay),
                                 )
                               : null,
                           ],

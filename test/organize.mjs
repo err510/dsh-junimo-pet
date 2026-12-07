@@ -252,6 +252,52 @@ const NOTE = '下午四点开会\n检查数据有没有脱敏\n开发新功能\n
   check(due.getDate() === 9 && due.getHours() === 16, '未来日期保持原样', data.todos[0].due);
 }
 
+/* 9.10 只给日期 = 全天 */
+{
+  const reply = JSON.stringify({ todos: [{ text: '买猫粮', due: '2026-12-09' }], notes: [] });
+  const { captured } = makeCtx(reply);
+  const data = await post(captured.handler, {
+    text: '明天买猫粮',
+    provider: 'fake',
+    model: 'fake-model',
+    now: '2026-12-08T10:00:00+08:00',
+    local: '2026-12-08 10:00 周二 (UTC+08:00)',
+  });
+  const due = new Date(data.todos[0].due);
+  check(data.todos[0].allDay === true, '只有日期时标记为全天', String(data.todos[0].allDay));
+  check(due.getDate() === 9 && due.getHours() === 0 && due.getMinutes() === 0, '全天落在当天零点', data.todos[0].due);
+}
+
+/* 9.11 模型擅自补 09:00，但原文没提时刻 → 仍然算全天 */
+{
+  const reply = JSON.stringify({ todos: [{ text: '买猫粮', due: '2026-12-09T09:00:00' }], notes: [] });
+  const { captured } = makeCtx(reply);
+  const data = await post(captured.handler, {
+    text: '明天买猫粮',
+    provider: 'fake',
+    model: 'fake-model',
+    now: '2026-12-08T10:00:00+08:00',
+    local: '2026-12-08 10:00 周二 (UTC+08:00)',
+  });
+  check(data.todos[0].allDay === true, '原文没说时刻就按全天处理', String(data.todos[0].allDay));
+  check(new Date(data.todos[0].due).getHours() === 0, '归一成当天零点', data.todos[0].due);
+}
+
+/* 9.12 原文说了时刻就不算全天 */
+{
+  const reply = JSON.stringify({ todos: [{ text: '买猫粮', due: '2026-12-09T09:00:00' }], notes: [] });
+  const { captured } = makeCtx(reply);
+  const data = await post(captured.handler, {
+    text: '明天上午九点买猫粮',
+    provider: 'fake',
+    model: 'fake-model',
+    now: '2026-12-08T10:00:00+08:00',
+    local: '2026-12-08 10:00 周二 (UTC+08:00)',
+  });
+  check(data.todos[0].allDay === false, '说了“上午九点”就是具体时刻', String(data.todos[0].allDay));
+  check(new Date(data.todos[0].due).getHours() === 9, '时刻保留', data.todos[0].due);
+}
+
 /* 10. 条目过多要截断 */
 {
   const many = { todos: Array.from({ length: 40 }, (_, i) => ({ text: '事' + i, due: null })), notes: [] };
