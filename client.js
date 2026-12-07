@@ -2529,6 +2529,9 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
       const [draft, setDraft] = React.useState('');
       const [draftDue, setDraftDue] = React.useState('');
       const [dueTip, setDueTip] = React.useState(null);
+      const todosSecRef = React.useRef(null);
+      const notesSecRef = React.useRef(null);
+      const frozenRef = React.useRef({ todos: 0, notes: 0 });
       const [draftAllDay, setDraftAllDay] = React.useState(false);
       const [itemMenu, setItemMenu] = React.useState(null);
       const [copied, setCopied] = React.useState('');
@@ -2646,9 +2649,20 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
       const anchored = () =>
         Object.assign({}, layout, { x: layout.x == null ? 12 : layout.x, y: layout.y == null ? 12 : layout.y });
 
+      const measureSec = (el) => {
+        if (!el || typeof el.getBoundingClientRect !== 'function') return 0;
+        const box = el.getBoundingClientRect();
+        return box && isFinite(box.height) ? Math.round(box.height) : 0;
+      };
+
       const toggleCollapsed = (key) => {
         const current = (noteRef.current && noteRef.current.collapsed) || {};
         const layoutNow = (noteRef.current && noteRef.current.layout) || NOTE_DEFAULT;
+        /* 折叠前把两块的真实高度记下来，另一块才好保持原样 */
+        const measuredTodos = measureSec(todosSecRef.current);
+        const measuredNotes = measureSec(notesSecRef.current);
+        if (measuredTodos > 0) frozenRef.current.todos = measuredTodos;
+        if (measuredNotes > 0) frozenRef.current.notes = measuredNotes;
         update({
           collapsed: Object.assign({}, NOTE_COLLAPSED, current, { [key]: !current[key] }),
           /* 每次折叠/展开都先回到“高度跟随内容”，拖过边框再交回手动 */
@@ -2878,8 +2892,10 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
       const shrinkToFit = panelCollapsed || todosCollapsed || notesCollapsed;
       /* 面板高度是否跟随内容：折叠时默认跟随，用户一旦拖过边框就交给他自己定 */
       const autoHeight = shrinkToFit && layout.hAuto !== false;
-      /* 只剩一块时给它一个上限，别把面板撑过原来的高度 */
-      const capH = Math.max(90, layout.h - (layout.text == null ? NOTE_DEFAULT.text : layout.text) - 118);
+      const frozen = frozenRef.current;
+      /* 折叠后，另一块保持折叠前的高度；面板高度固定时则让它占满 */
+      const keepTodos = autoHeight && frozen.todos > 0 ? { flex: '0 0 ' + frozen.todos + 'px' } : { flex: '1 1 auto' };
+      const keepNotes = autoHeight && frozen.notes > 0 ? { flex: '0 0 ' + frozen.notes + 'px' } : { flex: '1 1 auto' };
 
       const visibleTodos = sortTodos(Array.isArray(note.todos) ? note.todos : []);
 
@@ -3041,12 +3057,11 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
             'div',
             {
               className: 'jp-note-sec jp-note-todos' + (todosCollapsed ? ' jp-note-sec-collapsed' : ''),
+              ref: todosSecRef,
               style: todosCollapsed
                 ? { flexBasis: 'auto' }
                 : notesCollapsed
-                  ? autoHeight
-                    ? { flexBasis: 'auto', maxHeight: capH + 'px' }
-                    : { flex: '1 1 auto' }
+                  ? keepTodos
                   : { flexBasis: layout.split * 100 + '%' },
             },
             h(
@@ -3131,13 +3146,8 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
             'div',
             {
               className: 'jp-note-sec jp-note-notes' + (notesCollapsed ? ' jp-note-sec-collapsed' : ''),
-              style: notesCollapsed
-                ? { flex: '0 0 auto' }
-                : todosCollapsed
-                  ? autoHeight
-                    ? { maxHeight: capH + 'px' }
-                    : { flex: '1 1 auto' }
-                  : undefined,
+              ref: notesSecRef,
+              style: notesCollapsed ? { flex: '0 0 auto' } : todosCollapsed ? keepNotes : undefined,
             },
             h(
               'div',

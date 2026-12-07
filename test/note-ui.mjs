@@ -409,12 +409,18 @@ if (editInput) {
   check(Boolean(todosSec.querySelector('.jp-note-list')), '待办列表默认展开');
   const panel = document.querySelector('.jp-note');
   check(/px$/.test(panel.style.height), '展开时面板是固定高度', panel.style.height);
+  /* jsdom 没有布局，手动给两块一个“真实高度”，好验证折叠后是否保持 */
+  const stubHeight = (el, h) => {
+    el.getBoundingClientRect = () => ({ height: h, width: 300, top: 0, left: 0, right: 300, bottom: h, x: 0, y: 0 });
+  };
+  stubHeight(todosSec, 200);
+  stubHeight(document.querySelector('.jp-note-notes'), 240);
   await click(titleOf(todosSec));
   check(!todosSec.querySelector('.jp-note-list'), '点“待办”标题收起列表');
   check(todosSec.querySelector('.jp-note-caret').textContent === '▸', '收起后箭头朝右');
   check(panel.style.height === 'auto', '收起一块后面板高度跟着内容走', panel.style.height);
   const notesSecNow = document.querySelector('.jp-note-notes');
-  check(Boolean(notesSecNow.style.maxHeight), '剩下那块有高度上限，不会撑爆', notesSecNow.style.maxHeight);
+  check(notesSecNow.style.flex === '0 0 240px', '记事保持折叠前的原高度', notesSecNow.style.flex);
   check(Boolean(document.querySelector('.jp-note-handle')), '折叠时仍然保留缩放手柄');
   const southHandle = document.querySelector('.jp-note-handle-s');
   await pointer(southHandle, 'pointerdown', 300, 400);
@@ -425,7 +431,7 @@ if (editInput) {
   check(afterResize.hAuto === false, '手动拖过高度的标记已保存', String(afterResize.hAuto));
   const todosSecNow = document.querySelector('.jp-note-todos');
   const notesSecFixed = document.querySelector('.jp-note-notes');
-  check(!notesSecFixed.style.maxHeight, '固定高度时不再需要上限，直接占满');
+  check(notesSecFixed.style.flex === '1 1 auto', '手动定高后剩余区块占满，不留白');
   await click(titleOf(todosSecNow));
   check(Boolean(todosSec.querySelector('.jp-note-list')), '再点一次重新展开');
   check(/px$/.test(panel.style.height), '展开后恢复固定高度', panel.style.height);
@@ -437,8 +443,11 @@ if (editInput) {
   check(Boolean(todosSec.querySelector('.jp-note-list')), '点工具按钮区域不会触发折叠');
 
   const notesSec = document.querySelector('.jp-note-notes');
+  stubHeight(notesSec, 240);
+  stubHeight(todosSecNow, 200);
   await click(titleOf(notesSec));
   check(!notesSec.querySelector('.jp-note-list'), '记事也能单独折叠');
+  check(todosSecNow.style.flex === '0 0 200px', '待办保持折叠前的原高度', todosSecNow.style.flex);
   const saved = JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}');
   check(saved.collapsed && saved.collapsed.notes === true, '折叠状态写进了存储');
   await click(titleOf(notesSec));
