@@ -875,7 +875,7 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   /* 拖到屏幕底部，此时是「往上展开」的状态 */
   await drag(300, 3000);
   check(topOf() === vh - readLayout().h, '面板贴住屏幕底部', String(topOf()));
-  check(readLayout().barY === vh - 40, '锚点记在标题栏', String(readLayout().barY));
+  check(readLayout().anchor === 'bottom' && readLayout().home === vh, '钉住底边', readLayout().anchor + '/' + readLayout().home);
 
   /* 收起一块：顶端往下收，底边不动 */
   const beforeTop = topOf();
@@ -884,7 +884,7 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   const afterTop = topOf();
   check(afterTop > beforeTop, '收起是往下收（顶端下移）', beforeTop + ' → ' + afterTop);
   check(afterTop + 300 === vh, '底边钉住不动', afterTop + ' + 300 vs ' + vh);
-  check(readLayout().barY === vh - 40, '收起时锚点没被改掉', String(readLayout().barY));
+  check(readLayout().home === vh, '收起时锚点没被改掉', String(readLayout().home));
 
   /* 再展开那块：还是贴着底边 */
   await click(panel.querySelector('.jp-note-todos .jp-note-title'));
@@ -1027,6 +1027,77 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   /* 复原：展开记事 */
   await click(notesTitle());
   await flush(60);
+}
+
+/* 17.13 放在上面就钉顶边：折叠区域不会往下跑（回归 m08066） */
+{
+  const panel = document.querySelector('.jp-note');
+  const vh = win.innerHeight;
+  const heightOf = () => {
+    if (!panel.querySelector('.jp-note-body')) return 40;
+    const closed = panel.querySelectorAll('.jp-note-sec-collapsed').length;
+    if (closed >= 2) return 90;
+    return closed === 1 ? 250 : readLayout().h;
+  };
+  panel.getBoundingClientRect = () => {
+    const top = parseInt(panel.style.top, 10) || 0;
+    const height = heightOf();
+    return { top, height, bottom: top + height, left: 0, right: 0, width: 300, x: 0, y: top };
+  };
+  const head = document.querySelector('.jp-note-head');
+  const topOf = () => parseInt(panel.style.top, 10);
+  const drag = async (fromY, toY) => {
+    await pointer(head, 'pointerdown', 300, fromY);
+    await pointer(win, 'pointermove', 300, toY);
+    await pointer(win, 'pointerup', 300, toY);
+    await flush(60);
+  };
+  const titleOf = (sel) => panel.querySelector(sel + ' .jp-note-title');
+
+  /* 起点：展开、两块都展开，然后拖到最上面 */
+  if (!panel.querySelector('.jp-note-body')) {
+    await click(head);
+    await flush(60);
+  }
+  for (const sel of ['.jp-note-todos', '.jp-note-notes']) {
+    const sec = panel.querySelector(sel);
+    if (sec && sec.classList.contains('jp-note-sec-collapsed')) {
+      await click(sec.querySelector('.jp-note-title'));
+      await flush(60);
+    }
+  }
+  await drag(300, -3000);
+  check(topOf() === 0, '17.13 起点：拖到最上面', String(topOf()));
+  check(readLayout().anchor === 'top' && readLayout().home === 0, '钉住顶边', readLayout().anchor + '/' + readLayout().home);
+
+  /* 收起待办：顶端不动 */
+  await click(titleOf('.jp-note-todos'));
+  await flush(60);
+  check(topOf() === 0, '收起待办后顶端还在 0', String(topOf()));
+
+  /* 再收起记事：顶端还是不动 */
+  await click(titleOf('.jp-note-notes'));
+  await flush(60);
+  check(topOf() === 0, '收起记事后顶端还在 0', String(topOf()));
+
+  /* 整块收起：标题栏也在顶上 */
+  await drag(300, 300);
+  check(!panel.querySelector('.jp-note-body'), '整块收起');
+  check(topOf() === 0, '标题栏停在顶上', String(topOf()));
+
+  /* 再展开：还在顶上 */
+  await drag(300, 300);
+  check(Boolean(panel.querySelector('.jp-note-body')), '再展开');
+  check(topOf() === 0, '展开后仍在顶上', String(topOf()));
+
+  /* 复原：两块都展开 */
+  for (const sel of ['.jp-note-todos', '.jp-note-notes']) {
+    const sec = panel.querySelector(sel);
+    if (sec && sec.classList.contains('jp-note-sec-collapsed')) {
+      await click(sec.querySelector('.jp-note-title'));
+      await flush(60);
+    }
+  }
 }
 
 /* 18. 重挂载（≈重启）后 allDay 不丢 */
