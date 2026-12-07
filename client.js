@@ -2593,6 +2593,36 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         };
       };
 
+      const [vhTick, setVhTick] = React.useState(0);
+      React.useEffect(() => {
+        if (!open) return undefined;
+        const onResize = () => setVhTick((n) => n + 1);
+        window.addEventListener('resize', onResize);
+        return () => window.removeEventListener('resize', onResize);
+      }, [open]);
+
+      /* 兜底：按真实渲染出来的盒子再校一次位置。
+         展开、窗口变小、缩放之类任何原因让面板探出视口，都往上推回来 */
+      React.useEffect(() => {
+        if (!open) return;
+        const c = (note && note.collapsed) || NOTE_COLLAPSED;
+        if (c.panel === true) return;
+        const el = panelRef.current;
+        if (!el || typeof el.getBoundingClientRect !== 'function') return;
+        const box = el.getBoundingClientRect();
+        const vh = window.innerHeight || 800;
+        if (!box || !isFinite(box.height) || box.height <= 0) return;
+        const current = note.layout || NOTE_DEFAULT;
+        const patch = {};
+        if (box.height > vh - 8) patch.h = Math.max(NOTE_MIN_H, vh - 8);
+        const shownH = Math.min(box.height, vh - 8);
+        const over = Math.round(box.top + shownH) - vh;
+        if (over > 0) patch.y = Math.max(0, Math.round(box.top) - over);
+        if (!Object.keys(patch).length) return;
+        if (patch.y === current.y && patch.h === current.h) return;
+        updateQuiet({ layout: clampLayout(Object.assign({}, current, patch)) });
+      }, [open, vhTick, note && note.collapsed, note && note.layout && note.layout.y, note && note.layout && note.layout.h]);
+
       React.useEffect(() => {
         if (!open) return;
         const timer = window.setInterval(() => setNow(Date.now()), 1000);
@@ -2691,10 +2721,12 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
           nextCollapsed.panel === true || nextCollapsed.todos === true || nextCollapsed.notes === true;
         /* 每次折叠/展开都先回到“高度跟随内容”，拖过边框再交回手动 */
         const nextLayout = Object.assign({}, layoutNow, { hAuto: true });
+        /* 展开后如果面板会以固定高度出现，就按那个高度把位置拉回屏内；
+           只有“高度完全跟随内容”时才不用管（那时面板自己就是内容高度） */
+        const willBeFixed = !stillShrunk || nextLayout.hAuto === false;
         update({
           collapsed: nextCollapsed,
-          /* 全部展开时把面板拉回屏幕内——折叠态允许贴得比这更低 */
-          layout: stillShrunk ? nextLayout : clampLayout(nextLayout),
+          layout: willBeFixed ? clampLayout(nextLayout, stillShrunk ? nextLayout.h : undefined) : nextLayout,
         });
       };
 

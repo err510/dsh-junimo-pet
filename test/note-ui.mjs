@@ -767,6 +767,50 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   check(after.y === vh - before.h, '展开时自动上移，不溢出屏幕', after.y + ' vs ' + (vh - before.h));
 }
 
+/* 17.8 展开后按真实盒子兜底：面板探出视口就推回来（回归 m07814） */
+{
+  const panel = document.querySelector('.jp-note');
+  const vh = win.innerHeight;
+  const boxH = () => (panel.querySelector('.jp-note-list') ? 400 : 40);
+  panel.getBoundingClientRect = () => {
+    const top = parseInt(panel.style.top, 10) || 0;
+    const height = boxH();
+    return { top, height, bottom: top + height, left: 0, right: 0, width: 300, x: 0, y: top };
+  };
+  const titleOf4 = (sec) => sec.querySelector('.jp-note-title');
+  const todosSec = document.querySelector('.jp-note-todos');
+  const notesSec = document.querySelector('.jp-note-notes');
+  await click(titleOf4(todosSec));
+  await click(titleOf4(notesSec));
+  check(!panel.querySelector('.jp-note-list'), '两块都收起');
+
+  const head = document.querySelector('.jp-note-head');
+  await pointer(head, 'pointerdown', 300, 300);
+  await pointer(win, 'pointermove', 300, 2000);
+  await pointer(win, 'pointerup', 300, 2000);
+  check(readLayout().y === vh - 40, '折叠态可以贴到屏幕底部', String(readLayout().y));
+
+  await click(titleOf4(document.querySelector('.jp-note-todos')));
+  await flush(60);
+  const y1 = parseInt(panel.style.top, 10);
+  check(y1 + 400 <= vh, '展开后按真实高度把面板推回屏内', y1 + ' + 400 vs ' + vh);
+
+  await click(titleOf4(document.querySelector('.jp-note-notes')));
+  await flush(60);
+  const y2 = parseInt(panel.style.top, 10);
+  check(y2 + 400 <= vh, '再展开另一块也不会溢出', String(y2));
+
+  /* 窗口变矮也要自己回到屏内 */
+  Object.defineProperty(win, 'innerHeight', { value: 500, configurable: true });
+  await act(async () => { win.dispatchEvent(new win.Event('resize')); });
+  await flush(60);
+  const y3 = parseInt(panel.style.top, 10);
+  check(y3 + 400 <= 500, '窗口变矮后面板自动回到屏内', y3 + ' + 400 vs 500');
+  Object.defineProperty(win, 'innerHeight', { value: vh, configurable: true });
+  await act(async () => { win.dispatchEvent(new win.Event('resize')); });
+  await flush(60);
+}
+
 /* 18. 重挂载（≈重启）后 allDay 不丢 */
 {
   await act(async () => { root.unmount(); });
