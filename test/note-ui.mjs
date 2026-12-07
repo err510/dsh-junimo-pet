@@ -970,6 +970,65 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   check(Boolean(panel.querySelector('.jp-note-body')), '复原成展开状态');
 }
 
+/* 17.12 展开区域时底边不动：不会整块往上窜（回归 m08028） */
+{
+  const panel = document.querySelector('.jp-note');
+  const vh = win.innerHeight;
+  const heightOf = () => {
+    if (!panel.querySelector('.jp-note-body')) return 40;
+    return panel.querySelector('.jp-note-notes.jp-note-sec-collapsed') ? 350 : readLayout().h;
+  };
+  panel.getBoundingClientRect = () => {
+    const top = parseInt(panel.style.top, 10) || 0;
+    const height = heightOf();
+    return { top, height, bottom: top + height, left: 0, right: 0, width: 300, x: 0, y: top };
+  };
+  const head = document.querySelector('.jp-note-head');
+  const topOf = () => parseInt(panel.style.top, 10);
+  const bottomOf = () => topOf() + heightOf();
+  const drag = async (fromY, toY) => {
+    await pointer(head, 'pointerdown', 300, fromY);
+    await pointer(win, 'pointermove', 300, toY);
+    await pointer(win, 'pointerup', 300, toY);
+    await flush(60);
+  };
+  const notesTitle = () => panel.querySelector('.jp-note-notes .jp-note-title');
+
+  /* 起点：展开，记事收起 */
+  if (!panel.querySelector('.jp-note-body')) {
+    await click(head);
+    await flush(60);
+  }
+  if (!panel.querySelector('.jp-note-notes.jp-note-sec-collapsed')) {
+    await click(notesTitle());
+    await flush(60);
+  }
+  check(Boolean(panel.querySelector('.jp-note-notes.jp-note-sec-collapsed')), '17.12 起点：记事收起');
+
+  /* 放到偏下、下面放不下展开的高度：底边停在 700 */
+  const target = 700;
+  await drag(300, 300 + (target - bottomOf()));
+  check(bottomOf() === target, '底边拖到 700', String(bottomOf()));
+
+  /* 展开记事：底边不动，只有顶端上移 */
+  const topBefore = topOf();
+  await click(notesTitle());
+  await flush(60);
+  check(bottomOf() === target, '展开记事区域后底边没动', bottomOf() + ' vs ' + target);
+  check(topOf() === target - readLayout().h, '顶端正好上移一个高度差', topOf() + ' vs ' + (target - readLayout().h));
+  check(topBefore - topOf() === readLayout().h - 350, '上移量等于高度差', topBefore - topOf() + ' vs ' + (readLayout().h - 350));
+
+  /* 再收起：底边还是不动 */
+  await click(notesTitle());
+  await flush(60);
+  check(bottomOf() === target, '再收起底边仍不动', String(bottomOf()));
+  check(topOf() === target - 350, '顶端回到原处', String(topOf()));
+
+  /* 复原：展开记事 */
+  await click(notesTitle());
+  await flush(60);
+}
+
 /* 18. 重挂载（≈重启）后 allDay 不丢 */
 {
   await act(async () => { root.unmount(); });

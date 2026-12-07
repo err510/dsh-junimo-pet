@@ -2240,7 +2240,7 @@ window.__ModuleLoader__.load({
      * ------------------------------------------------------------------ */
     const NOTE_KEY = 'dsh-junimo-pet:note:v1';
 
-    const NOTE_DEFAULT = { x: null, y: null, barY: null, w: 320, h: 470, split: 0.45, text: 84, editArea: 110, hAuto: true };
+    const NOTE_DEFAULT = { x: null, y: null, barY: null, bottom: null, w: 320, h: 470, split: 0.45, text: 84, editArea: 110, hAuto: true };
 const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
     const NOTE_MIN_W = 260;
     const NOTE_MIN_H = 280;
@@ -2282,6 +2282,12 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
               x: typeof raw.x === 'number' && Number.isFinite(raw.x) ? raw.x : null,
               y: typeof raw.y === 'number' && Number.isFinite(raw.y) ? raw.y : null,
               barY: typeof raw.barY === 'number' && Number.isFinite(raw.barY) ? raw.barY : null,
+              bottom: (() => {
+                if (typeof raw.bottom === 'number' && Number.isFinite(raw.bottom)) return raw.bottom;
+                const y0 = typeof raw.y === 'number' && Number.isFinite(raw.y) ? raw.y : null;
+                const h0 = typeof raw.h === 'number' && Number.isFinite(raw.h) ? raw.h : NOTE_DEFAULT.h;
+                return y0 == null ? null : y0 + h0;
+              })(),
               w: Math.max(NOTE_MIN_W, num(raw.w, NOTE_DEFAULT.w)),
               h: Math.max(NOTE_MIN_H, num(raw.h, NOTE_DEFAULT.h)),
               split: Math.min(0.8, Math.max(0.2, num(raw.split, NOTE_DEFAULT.split))),
@@ -2570,21 +2576,29 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         });
       };
 
-      /* 折叠成一条标题栏时的位置叫“锚点”。展开时优先从锚点往下长；
-         下面放不下就改成往上长，底边钉在锚点底边，这样收起时能回到原处 */
+      /* 位置只有一个锚：面板的「底边」。折叠、展开、收起区域都只让顶端动，底边不动，
+         所以记事区域的底边永远停在原处；只有顶端会顶出屏幕上沿时，底边才让步往下挪。
+         收成标题栏时回到用户放的那个位置（barY） */
       const barHeight = () => (frozenRef.current.barH > 0 ? frozenRef.current.barH : 40);
-      const barTopOf = (target) => {
+      const bottomOf = (target) => {
         const lay = target || layout;
-        const fallback = lay.y == null ? 12 : lay.y;
-        return lay.barY == null ? fallback : lay.barY;
-      };
-      const placeTop = (height, target) => {
         const vh = window.innerHeight || 800;
-        const anchor = barTopOf(target);
+        const fallback = (lay.y == null ? 12 : lay.y) + (lay.h == null ? NOTE_DEFAULT.h : lay.h);
+        const value = lay.bottom == null ? fallback : lay.bottom;
+        return Math.max(0, Math.min(Math.round(value), vh));
+      };
+      const placeByBottom = (height, bottom) => {
+        const vh = window.innerHeight || 800;
         const h = Math.max(1, Math.round(height));
-        const down = anchor + h <= vh;
-        const top = down ? anchor : anchor + barHeight() - h;
-        return Math.max(0, Math.min(Math.round(top), Math.max(0, vh - h)));
+        const b = Math.max(0, Math.min(Math.round(bottom), vh));
+        const top = Math.max(0, b - h);
+        return { y: Math.round(top), bottom: Math.round(Math.min(top + h, vh)) };
+      };
+      const barHome = (target) => {
+        const lay = target || layout;
+        const vh = window.innerHeight || 800;
+        const home = lay.barY == null ? (lay.y == null ? 12 : lay.y) : lay.barY;
+        return Math.max(0, Math.min(Math.round(home), Math.max(0, vh - barHeight())));
       };
 
       /* visibleH：面板此刻实际占的高度。折叠时它比 layout.h 小得多，
@@ -2605,6 +2619,10 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
           w,
           h,
           barY: typeof next.barY === 'number' && Number.isFinite(next.barY) ? Math.round(next.barY) : null,
+          bottom: Math.max(0, Math.min(
+            Math.round(typeof next.bottom === 'number' && Number.isFinite(next.bottom) ? next.bottom : y + shown),
+            vh,
+          )),
           split: Math.min(0.8, Math.max(0.2, next.split)),
           text,
           editArea,
@@ -2630,17 +2648,26 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         const box = el.getBoundingClientRect();
         const vh = window.innerHeight || 800;
         if (!box || !isFinite(box.height) || box.height <= 0) return;
+        const current = note.layout || NOTE_DEFAULT;
         if (c.panel === true) {
-          /* 顺手记下标题栏的真实高度，展开时按它算底边 */
+          /* 记下标题栏的真实高度；标题栏永远待在用户放的那个位置 */
           frozenRef.current.barH = Math.round(box.height);
+          const home = barHome(current);
+          if (Math.abs(home - Math.round(box.top)) > 1) {
+            updateQuiet({
+              layout: clampLayout(Object.assign({}, current, { y: home, bottom: home + barHeight() }), box.height),
+            });
+          }
           return;
         }
-        const current = note.layout || NOTE_DEFAULT;
         const measured = Math.min(Math.round(box.height), vh - 8);
+        const placed = placeByBottom(measured, bottomOf(current));
         const patch = {};
         if (box.height > vh - 8) patch.h = Math.max(NOTE_MIN_H, vh - 8);
-        const want = placeTop(measured, current);
-        if (Math.abs(want - Math.round(box.top)) > 1) patch.y = want;
+        if (Math.abs(placed.y - Math.round(box.top)) > 1) {
+          patch.y = placed.y;
+          patch.bottom = placed.bottom;
+        }
         if (!Object.keys(patch).length) return;
         if (patch.y === current.y && patch.h === current.h) return;
         updateQuiet({ layout: clampLayout(Object.assign({}, current, patch), measured) });
@@ -2749,7 +2776,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         /* 展开后如果面板会以固定高度出现，就按那个高度把位置拉回屏内；
            只有“高度完全跟随内容”时才不用管（那时面板自己就是内容高度） */
         const willBeFixed = !stillShrunk || nextLayout.hAuto === false;
-        /* 新高度已知就立刻摆好：放得下顶端不动，放不下底边不动（所以往上展开时折叠是往下收）。
+        /* 新高度已知就立刻摆好：底边不动、只动顶端（收起往下收、展开往上长）。
            自动高度交给渲染后的兜底（useLayoutEffect，绘制前就位） */
         const knownH = stillShrunk
           ? collapsedHRef.current > 0
@@ -2758,7 +2785,16 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
               ? barHeight()
               : null
           : nextLayout.h;
-        if (knownH != null) nextLayout.y = placeTop(knownH, layoutNow);
+        if (nextCollapsed.panel === true) {
+          /* 收成标题栏：回到用户放的那个位置 */
+          const home = barHome(nextLayout);
+          nextLayout.y = home;
+          nextLayout.bottom = home + barHeight();
+        } else if (knownH != null) {
+          const placed = placeByBottom(knownH, bottomOf(layoutNow));
+          nextLayout.y = placed.y;
+          nextLayout.bottom = placed.bottom;
+        }
         update({
           collapsed: nextCollapsed,
           layout: willBeFixed ? clampLayout(nextLayout, stillShrunk ? barHeight() : undefined) : nextLayout,
@@ -2785,15 +2821,21 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
             const dx = e.clientX - sx;
             const dy = e.clientY - sy;
             if (isBarOnly()) {
-              const barY = Math.max(0, Math.min(barTopOf(from) + dy, Math.max(0, vh - barH)));
+              const home = Math.max(0, Math.min(barHome(from) + dy, Math.max(0, vh - barH)));
               updateQuiet({
-                layout: clampLayout(Object.assign({}, from, { x: from.x + dx, y: barY, barY }), barH),
+                layout: clampLayout(
+                  Object.assign({}, from, { x: from.x + dx, y: home, bottom: home + barH, barY: home }),
+                  barH,
+                ),
               });
             } else {
-              const top = Math.max(0, Math.min(from.y + dy, Math.max(0, vh - visibleH)));
-              /* 面板底边贴到屏幕底 = 锚点放到底部（收起时标题栏落在底边），否则锚点跟着顶端 */
-              const barY = top + visibleH < vh ? top : Math.max(0, Math.min(top + visibleH - barH, vh - barH));
-              updateQuiet({ layout: clampLayout(Object.assign({}, from, { x: from.x + dx, y: top, barY })) });
+              /* 拖的是底边：顶端 = 底边 - 当前高度 */
+              const b = Math.max(visibleH, Math.min(bottomOf(from) + dy, vh));
+              const top = Math.max(0, b - visibleH);
+              const barY = Math.max(0, Math.min(top + visibleH - barH, Math.max(0, vh - barH)));
+              updateQuiet({
+                layout: clampLayout(Object.assign({}, from, { x: from.x + dx, y: top, bottom: b, barY }), visibleH),
+              });
             }
           },
           () => {
@@ -2822,15 +2864,18 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
           (e, sx, sy) => {
             const dx = e.clientX - sx;
             const dy = e.clientY - sy;
-            let { x, y, w, h } = Object.assign({}, from, { h: baseH });
+            let { x, y, w } = from;
+            let h = baseH;
+            const vhNow = window.innerHeight || 800;
+            const barH = barHeight();
             if (dir.indexOf('e') >= 0) w = from.w + dx;
-            if (dir.indexOf('s') >= 0) h = from.h + dy;
+            if (dir.indexOf('s') >= 0) h = baseH + dy;
             if (dir.indexOf('w') >= 0) {
               w = from.w - dx;
               x = from.x + dx;
             }
             if (dir.indexOf('n') >= 0) {
-              h = from.h - dy;
+              h = baseH - dy;
               y = from.y + dy;
             }
             if (w < NOTE_MIN_W) {
@@ -2838,17 +2883,21 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
               w = NOTE_MIN_W;
             }
             if (h < NOTE_MIN_H) {
-              if (dir.indexOf('n') >= 0) y = from.y + (from.h - NOTE_MIN_H);
+              if (dir.indexOf('n') >= 0) y = from.y + (baseH - NOTE_MIN_H);
               h = NOTE_MIN_H;
             }
             if (shrunk) {
               applyCollapsedH(h);
-              updateQuiet({ layout: clampLayout(Object.assign({}, from, { x, y, w })) });
+              const bottom = Math.max(0, Math.min(Math.round(y + h), vhNow));
+              const top = Math.max(0, bottom - h);
+              updateQuiet({
+                layout: clampLayout(Object.assign({}, from, { x, y: top, w, bottom }), h),
+              });
             } else {
-              const vh = window.innerHeight || 800;
-              const barH = barHeight();
-              const barY = y + h <= vh ? y : Math.max(0, Math.min(y + h - barH, vh - barH));
-              updateQuiet({ layout: clampLayout({ x, y, w, h, barY, split: from.split, hAuto: false }) });
+              const bottom = Math.max(0, Math.min(Math.round(y + h), vhNow));
+              const top = Math.max(0, bottom - h);
+              const barY = Math.max(0, Math.min(top + h - barH, Math.max(0, vhNow - barH)));
+              updateQuiet({ layout: clampLayout({ x, y: top, w, h, bottom, barY, split: from.split, hAuto: false }) });
             }
           },
           () => saveNote(noteRef.current),
