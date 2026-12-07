@@ -1161,6 +1161,21 @@ window.__ModuleLoader__.load({
      * ------------------------------------------------------------------ */
     const CSS = `
 .jp-root{position:fixed;z-index:2147483000;pointer-events:none;line-height:0;-webkit-app-region:no-drag}
+/* 像素风滚动条：8px 宽、方块滑块、2px 斜纹、无圆角 */
+.jp-root ::-webkit-scrollbar{width:8px;height:8px}
+.jp-root ::-webkit-scrollbar-track{background:#efe2c4;border-left:1px solid #dcc49a}
+.jp-root ::-webkit-scrollbar-thumb{
+  background-color:#c9a668;
+  background-image:repeating-linear-gradient(0deg,#c9a668 0 2px,#d7b77e 2px 4px);
+  border:1px solid #8a6b3a;
+  border-radius:0;
+  box-shadow:inset 1px 1px 0 #f6e6c4,inset -1px -1px 0 #a8874a;
+}
+.jp-root ::-webkit-scrollbar-thumb:hover{background-image:repeating-linear-gradient(0deg,#d3ae72 0 2px,#e2c78e 2px 4px)}
+.jp-root ::-webkit-scrollbar-thumb:active{background-image:repeating-linear-gradient(0deg,#b8944f 0 2px,#c9a668 2px 4px)}
+.jp-root ::-webkit-scrollbar-corner{background:#efe2c4}
+.jp-root ::-webkit-scrollbar-button{display:none;width:0;height:0}
+.jp-note-list,.jp-note-text,.jp-menu,.jp-picker,.jp-dlg{scrollbar-width:thin;scrollbar-color:#c9a668 #efe2c4}
 .jp-pet{position:relative;display:block;padding:0;margin:0;border:0;background:none;line-height:0;cursor:grab;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-app-region:no-drag;filter:drop-shadow(0 4px 0 rgba(24,34,14,.22))}
 .jp-pet:active{cursor:grabbing}
 .jp-pet:focus-visible{outline:2px solid #7ac74f;outline-offset:4px}

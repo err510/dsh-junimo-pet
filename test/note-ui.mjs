@@ -360,6 +360,26 @@ if (editInput) {
   check(Boolean(editedAt) && editedAt.getFullYear() === 2027 && editedAt.getMonth() === 2 && editedAt.getDate() === 4 && editedAt.getHours() === 9 && editedAt.getMinutes() === 30, '编辑后的日期时间已保存', edited && edited.due);
 }
 
+/* 14.1 滚动条是像素风 */
+{
+  const rules = [...document.styleSheets]
+    .flatMap((sheet) => {
+      try {
+        return [...sheet.cssRules];
+      } catch (e) {
+        return [];
+      }
+    })
+    .map((rule) => rule.cssText);
+  const bar = rules.find((t) => t.includes('::-webkit-scrollbar') && !t.includes('thumb') && !t.includes('track'));
+  check(Boolean(bar) && /width:\s*8px/.test(bar), '滚动条宽度是 8px 的像素格', bar || '没有规则');
+  const thumb = rules.find((t) => t.includes('::-webkit-scrollbar-thumb') && t.includes('background-image'));
+  check(Boolean(thumb) && /border-radius:\s*0/.test(thumb), '滑块是方块，不是圆角', thumb || '没有规则');
+  check(Boolean(thumb) && /repeating-linear-gradient/.test(thumb), '滑块带 2px 斜纹（像素质感）');
+  const track = rules.find((t) => t.includes('::-webkit-scrollbar-track'));
+  check(Boolean(track) && /background/.test(track), '轨道也上了色');
+}
+
 /* 14.2 全天用勾选框，不再靠 00:00 猜 */
 {
   const wholeRow = [...document.querySelectorAll('.jp-note-item')].find((n) => (n.textContent || '').includes('买猫粮'));
