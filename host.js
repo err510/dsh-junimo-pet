@@ -1,0 +1,594 @@
+/* Junimo Pet — host half.
+ *
+ * Three jobs:
+ *  1. answer "what just happened?" for a session (reads the transcript, asks the
+ *     model the user already selected, returns one line + a few points)
+ *  2. carry commands from the `junimo_emote` tool to the resident pet
+ *  3. stay completely quiet when the model or the session store is unavailable
+ *
+ * The pet itself lives in the browser; this file is the only part that may talk
+ * to `ctx.llm`.
+ */
+
+export const API_PREFIX = '/api/junimo-pet';
+
+const MAX_QUEUE = 24;
+/* The whole excerpt is budgeted once, in characters. Every turn is clipped and
+   the tail wins, so a long boring turn can never eat the budget of the short
+   interesting ones behind it. */
+const EXCERPT_MAX_CHARS = 2400;
+const TURN_MAX_CHARS = 700;
+const MAX_TURNS = 6;
+const LEDGER_MAX = 8;
+const MODEL_PROVIDER_LIMIT = 12;
+const MODEL_CATALOG_LIMIT = 40;
+
+function sendJson(res, status, payload) {
+  const body = JSON.stringify(payload);
+  try {
+    res.statusCode = status;
+    res.setHeader('content-type', 'application/json; charset=utf-8');
+    res.setHeader('cache-control', 'no-store');
+    res.end(body);
+  } catch (error) {
+    /* the socket is already gone — nothing useful to do */
+  }
+}
+
+function readJson(req) {
+  return new Promise((resolve) => {
+    if (!req || typeof req.on !== 'function') {
+      resolve({});
+      return;
+    }
+    let raw = '';
+    let done = false;
+    const finish = (value) => {
+      if (done) return;
+      done = true;
+      resolve(value);
+    };
+    req.on('data', (chunk) => {
+      raw += chunk;
+      if (raw.length > 200_000) {
+        raw = raw.slice(0, 200_000);
+        try {
+          req.destroy();
+        } catch (error) {
+          /* ignore */
+        }
+        finish({});
+      }
+    });
+    req.on('end', () => {
+      try {
+        finish(raw ? JSON.parse(raw) : {});
+      } catch (error) {
+        finish({});
+      }
+    });
+    req.on('error', () => finish({}));
+    setTimeout(() => finish({}), 5000).unref?.();
+  });
+}
+
+/* ------------------------------------------------------------------ *
+ * transcript reading
+ * ------------------------------------------------------------------ */
+
+/* What a turn actually DID is in its tool calls, not in its prose. A compact
+   ledger of "which tool touched what" is a few hundred characters and carries
+   far more of the answer than the same budget spent on words. */
+function toolsOfBlocks(content) {
+  if (!Array.isArray(content)) return [];
+  const out = [];
+  for (const block of content) {
+    if (!block || typeof block !== 'object') continue;
+    if (block.type !== 'tool-call' && block.type !== 'tool_use') continue;
+    const name = block.name || block.toolName || 'tool';
+    const input = block.input || block.arguments || {};
+    const target =
+      input.file_path || input.path || input.pattern || input.query || input.command || input.url || input.name || '';
+    const args = typeof target === 'string' ? target : '';
+    out.push({ name: String(name), args: clip(args.replace(/\s+/g, ' '), 60) });
+  }
+  return out;
+}
+
+function textOfBlocks(content) {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  const parts = [];
+  for (const block of content) {
+    if (!block || typeof block !== 'object') continue;
+    if (block.type === 'text' && typeof block.text === 'string') parts.push(block.text);
+  }
+  return parts.join('\n');
+}
+
+function clip(text, max) {
+  const value = String(text || '').trim();
+  if (value.length <= max) return value;
+  return value.slice(0, max - 1).trimEnd() + '…';
+}
+
+function turnsFromEvents(events) {
+  const turns = [];
+  for (const event of Array.isArray(events) ? events : []) {
+    if (!event || typeof event !== 'object') continue;
+    if (event.type === 'assistant/message') {
+      const message = event.data && event.data.message;
+      const text = textOfBlocks(message && message.content).trim();
+      if (text) turns.push({ role: 'assistant', text, tools: toolsOfBlocks(message.content) });
+    } else if (event.type === 'user/message') {
+      const data = event.data || {};
+      if (data.source && data.source.kind && data.source.kind !== 'user') continue;
+      const text = textOfBlocks(data.content).trim();
+      if (text) turns.push({ role: 'user', text, tools: toolsOfBlocks(data.content) });
+    }
+  }
+  return turns;
+}
+
+/* "Write x, Bash y, Read z" is dense: one token per real action */
+function ledgerOf(tools) {
+  if (!Array.isArray(tools) || !tools.length) return '';
+  return tools
+    .slice(0, LEDGER_MAX)
+    .map((tool) => (tool.args ? tool.name + ' ' + tool.args : tool.name))
+    .join(', ');
+}
+
+function excerptOf(turns) {
+  const picked = [];
+  let total = 0;
+  /* newest first, and a turn is only kept whole: half a turn reads worse than
+     none, and the budget is what keeps the bill predictable */
+  for (let i = turns.length - 1; i >= 0 && picked.length < MAX_TURNS; i -= 1) {
+    const turn = turns[i];
+    const ledger = ledgerOf(turn.tools);
+    const prose = clip(turn.text.replace(/\s+/g, ' '), TURN_MAX_CHARS);
+    const line = (turn.role === 'assistant' ? '助手: ' : '用户: ') + prose + (ledger ? '\n  [动作] ' + ledger : '');
+    if (picked.length > 0 && total + line.length > EXCERPT_MAX_CHARS) break;
+    if (line.length > EXCERPT_MAX_CHARS) {
+      picked.push(line.slice(0, EXCERPT_MAX_CHARS));
+      break;
+    }
+    picked.push(line);
+    total += line.length;
+  }
+  picked.reverse();
+  return picked.join('\n\n');
+}
+
+function sessionIdVariants(sessionId) {
+  const raw = String(sessionId || '').trim();
+  if (!raw) return [];
+  const out = [raw];
+  if (raw.startsWith('session-')) out.push(raw.slice('session-'.length));
+  else out.push('session-' + raw);
+  return out;
+}
+
+async function readSessionTurns(ctx, sessionId) {
+  if (!sessionId || typeof ctx.get !== 'function') return [];
+  const variants = sessionIdVariants(sessionId);
+  for (const candidate of variants) {
+    const turns = await readSessionTurnsOnce(ctx, candidate);
+    if (turns.length) return turns;
+  }
+  return [];
+}
+
+async function readSessionTurnsOnce(ctx, sessionId) {
+  try {
+    const sessionQuery = ctx.get('sessionQuery');
+    if (sessionQuery && typeof sessionQuery.readSurface === 'function') {
+      const surface = await sessionQuery.readSurface(sessionId);
+      const turns = turnsFromEvents(surface && surface.events);
+      if (turns.length) return turns;
+    }
+  } catch (error) {
+    /* fall through */
+  }
+  try {
+    const sessions = ctx.get('sessions');
+    if (sessions && typeof sessions.get === 'function') {
+      const session = await sessions.get(sessionId);
+      if (session && Array.isArray(session.messages)) {
+        const turns = [];
+        for (const message of session.messages) {
+          if (!message || typeof message !== 'object') continue;
+          if (message.role !== 'assistant' && message.role !== 'user') continue;
+          const text = textOfBlocks(message.content).trim();
+          if (text) turns.push({ role: message.role, text });
+        }
+        if (turns.length) return turns;
+      }
+    }
+  } catch (error) {
+    /* ignore */
+  }
+  return [];
+}
+
+/* How long the session's transcript has been sitting still, in milliseconds.
+   Returns null when it cannot be measured, and the caller then claims nothing:
+   a missing number must never turn into a false "stuck" alarm. */
+async function quietFor(ctx, sessionId) {
+  let events = null;
+  try {
+    const sessionQuery = ctx.get('sessionQuery');
+    if (sessionQuery && typeof sessionQuery.readSurface === 'function') {
+      const surface = await sessionQuery.readSurface(sessionId);
+      events = surface && Array.isArray(surface.events) ? surface.events : null;
+    }
+  } catch (error) {
+    events = null;
+  }
+  if (!events) {
+    try {
+      const sessions = ctx.get('sessions');
+      if (sessions && typeof sessions.get === 'function') {
+        const session = await sessions.get(sessionId);
+        events = session && Array.isArray(session.events) ? session.events : null;
+      }
+    } catch (error) {
+      events = null;
+    }
+  }
+  if (!events || !events.length) return null;
+  /* the newest stamp we can find wins: events carry it under a few names */
+  let newest = 0;
+  for (let i = events.length - 1; i >= 0 && i > events.length - 400; i -= 1) {
+    const stamp = stampOf(events[i]);
+    if (stamp) {
+      newest = stamp;
+      break;
+    }
+  }
+  if (!newest) return null;
+  return Date.now() - newest;
+}
+
+function stampOf(event) {
+  if (!event || typeof event !== 'object') return 0;
+  for (const key of ['at', 'time', 'timestamp', 'ts', 'createdAt', 'updatedAt', 'recordedAt']) {
+    const value = event[key];
+    if (typeof value === 'number' && value > 0) return value < 1e11 ? value * 1000 : value;
+    if (typeof value === 'string') {
+      const parsed = Date.parse(value);
+      if (isFinite(parsed)) return parsed;
+    }
+  }
+  for (const key of ['data', 'meta', 'payload']) {
+    const inner = event[key];
+    if (inner && typeof inner === 'object') {
+      const found = stampOf(inner);
+      if (found) return found;
+    }
+  }
+  return 0;
+}
+
+/* ------------------------------------------------------------------ *
+ * model call
+ * ------------------------------------------------------------------ */
+
+function currentRoute(ctx) {
+  try {
+    const svc = ctx.get('agentDefaultModel');
+    const selection = svc && typeof svc.currentSelection === 'function' ? svc.currentSelection() : null;
+    if (selection && selection.provider && selection.model) {
+      return { provider: selection.provider, model: selection.model };
+    }
+  } catch (error) {
+    /* ignore */
+  }
+  return null;
+}
+
+/* The pet never borrows the chat tab's model: the user picks a provider/model
+   once in the menu and that exact route is used until they change it. */
+/* The catalogue comes straight from the llm service: listProviders() then
+   listModels(provider) per provider, exactly how the sidebar builds its model
+   picker. Entries are read tolerantly because adapters name fields differently. */
+function firstString(...values) {
+  for (const value of values) {
+    if (typeof value === 'string' && value) return value;
+  }
+  return '';
+}
+
+/* Providers this profile is known to speak. Used when the adapter does not
+   advertise a catalogue (some builds only expose the current route). */
+const FALLBACK_MODELS = [
+  { provider: 'deepseek', model: 'deepseek-chat', label: 'deepseek-chat', providerLabel: 'DeepSeek', fallback: true },
+  { provider: 'deepseek', model: 'deepseek-reasoner', label: 'deepseek-reasoner', providerLabel: 'DeepSeek', fallback: true },
+  { provider: 'deepseek', model: 'deepseek-v4.1-flash-sg', label: 'deepseek-v4.1-flash-sg', providerLabel: 'DeepSeek', fallback: true },
+];
+
+async function listModels(ctx) {
+  const llm = typeof ctx.get === 'function' ? ctx.get('llm') : null;
+  if (!llm || typeof llm.listProviders !== 'function') return [];
+  let providers = [];
+  try {
+    providers = await Promise.resolve(llm.listProviders());
+  } catch (error) {
+    return [];
+  }
+  if (!Array.isArray(providers) || !providers.length) {
+    providers = [{ provider: 'deepseek', name: 'DeepSeek' }];
+  }
+  const out = [];
+  for (const entry of providers.slice(0, MODEL_PROVIDER_LIMIT)) {
+    if (!entry || typeof entry !== 'object') continue;
+    const provider = firstString(entry.provider, entry.route, entry.id);
+    if (!provider) continue;
+    const providerLabel = firstString(entry.name, entry.displayName, entry.label, provider);
+    let models = [];
+    try {
+      if (typeof llm.listModels === 'function') models = await Promise.resolve(llm.listModels(provider));
+    } catch (error) {
+      models = [];
+    }
+    if (!Array.isArray(models)) models = [];
+    for (const item of models.slice(0, MODEL_CATALOG_LIMIT)) {
+      const record = item && typeof item === 'object' ? item : { id: item };
+      const id = firstString(record.id, record.model, record.name);
+      if (!id) continue;
+      out.push({
+        provider,
+        model: id,
+        label: firstString(record.name, record.displayName, record.label, id),
+        providerLabel,
+      });
+    }
+  }
+  /* a real catalogue is authoritative: the fallback only fills an empty one */
+  if (!out.length) return FALLBACK_MODELS.slice();
+  return out;
+}
+
+async function complete(ctx, { provider, model, system, prompt, maxTokens, timeoutMs }) {
+  const llm = typeof ctx.get === 'function' ? ctx.get('llm') : null;
+  if (!llm || typeof llm.stream !== 'function') throw new Error('llm service unavailable');
+  if (!provider || !model) throw new Error('no model chosen for the pet');
+  const route = { provider, model };
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs || 30_000);
+  timer.unref?.();
+  try {
+    const iterable = llm.stream({
+      provider: route.provider,
+      model: route.model,
+      system,
+      messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
+      temperature: 0.3,
+      maxTokens: maxTokens || 260,
+      purpose: 'junimo-pet',
+      signal: controller.signal,
+    });
+    let text = '';
+    for await (const chunk of iterable) {
+      if (!chunk || typeof chunk !== 'object') continue;
+      if (chunk.type === 'text-delta' && chunk.text) text += chunk.text;
+      else if (chunk.type === 'finish') {
+        const reason = chunk.reason || {};
+        if (reason.kind === 'error') {
+          throw new Error((reason.failure && reason.failure.message) || 'model call failed');
+        }
+        if (reason.kind === 'aborted') throw new Error('model call aborted');
+      }
+    }
+    return text.trim();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function parseSummary(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return null;
+  const fenced = text.replace(/^```(?:json)?\s*/i, '').replace(/```$/, '').trim();
+  const start = fenced.indexOf('{');
+  const end = fenced.lastIndexOf('}');
+  if (start >= 0 && end > start) {
+    try {
+      const parsed = JSON.parse(fenced.slice(start, end + 1));
+      const line = typeof parsed.line === 'string' ? parsed.line.trim() : '';
+      const points = Array.isArray(parsed.points)
+        ? parsed.points.filter((p) => typeof p === 'string' && p.trim()).slice(0, 4).map((p) => p.trim())
+        : [];
+      if (line) return { line, points };
+    } catch (error) {
+      /* fall through to the plain-text shape */
+    }
+  }
+  const firstLine = fenced.split('\n').map((l) => l.trim()).filter(Boolean)[0] || '';
+  return firstLine ? { line: clip(firstLine, 120), points: [] } : null;
+}
+
+const SYSTEM_PROMPT = [
+  '你是星露谷的祝尼魔，住在用户界面角落。看下面最近的对话，用一句话说清【最后一轮】干了什么。',
+  '输入格式：每轮是「用户: …」或「助手: …」，后面的「[动作]」是这一轮调用过的工具和参数。',
+  '要求：',
+  '- line：≤30 汉字，一句话说清结果或进展，说人话。',
+  '- points：≤3 条，每条 ≤24 汉字，补细节（改了哪些文件/发现了什么/还剩什么）。',
+  '- 只写实际发生的事，不编造、不评价、不提问，不出现"我"。',
+  '- 只输出 JSON：{"line":"...","points":["..."]}',
+].join('\n');
+
+/* ------------------------------------------------------------------ *
+ * host
+ * ------------------------------------------------------------------ */
+
+export function createJunimoHost(ctx, config) {
+  const queue = [];
+  let seq = 0;
+
+  const push = (command) => {
+    seq += 1;
+    queue.push({ id: seq, at: Date.now(), ...command });
+    while (queue.length > MAX_QUEUE) queue.shift();
+    return seq;
+  };
+
+  const summarize = async (route, sessionId, hintTitle) => {
+    const turns = await readSessionTurns(ctx, sessionId);
+    const excerpt = excerptOf(turns);
+    if (!excerpt) {
+      return { ok: false, reason: 'no-transcript', line: '', points: [] };
+    }
+    const prompt = [
+      hintTitle ? `会话标题：${hintTitle}` : '',
+      '最近的对话（从旧到新）：',
+      excerpt,
+      '',
+      '请按要求输出 JSON。',
+    ]
+      .filter(Boolean)
+      .join('\n');
+    const raw = await complete(ctx, {
+      provider: route && route.provider,
+      model: route && route.model,
+      system: SYSTEM_PROMPT,
+      prompt,
+      maxTokens: 220,
+    });
+    const parsed = parseSummary(raw);
+    if (!parsed) return { ok: false, reason: 'unparsed', line: '', points: [] };
+    return { ok: true, line: parsed.line, points: parsed.points };
+  };
+
+  const handler = async (req, res) => {
+    let url = null;
+    try {
+      url = new URL((req && req.url) || '/', 'http://dsh.internal');
+    } catch (error) {
+      url = new URL('http://dsh.internal/');
+    }
+    const pathname = url.pathname || '';
+    const tail = pathname.startsWith(API_PREFIX) ? pathname.slice(API_PREFIX.length) : pathname;
+    const method = (req && req.method) || 'GET';
+
+    try {
+      if (method === 'GET' && (tail === '/commands' || tail === '/commands/')) {
+        const since = Number(url.searchParams.get('since') || 0) || 0;
+        const items = queue.filter((item) => item.id > since);
+        return sendJson(res, 200, { ok: true, seq, items });
+      }
+      if (method === 'POST' && (tail === '/summary' || tail === '/summary/')) {
+        const body = await readJson(req);
+        const sessionId = typeof body.sessionId === 'string' ? body.sessionId : '';
+        if (!sessionId) return sendJson(res, 200, { ok: false, reason: 'no-session', line: '', points: [] });
+        const provider = typeof body.provider === 'string' ? body.provider : '';
+        const model = typeof body.model === 'string' ? body.model : '';
+        if (!provider || !model) {
+          return sendJson(res, 200, { ok: false, reason: 'no-model', line: '', points: [] });
+        }
+        const result = await summarize({ provider, model }, sessionId, typeof body.title === 'string' ? body.title : '');
+        return sendJson(res, 200, result);
+      }
+      if (method === 'GET' && (tail === '/diag' || tail === '/diag/')) {
+        const llm = typeof ctx.get === 'function' ? ctx.get('llm') : null;
+        const keys = llm ? Object.keys(llm).filter((k) => typeof llm[k] === 'function') : [];
+        const proto = llm ? Object.getOwnPropertyNames(Object.getPrototypeOf(llm) || {}).filter((k) => typeof llm[k] === 'function') : [];
+        let providers = null;
+        try {
+          providers = await Promise.resolve(llm && llm.listProviders && llm.listProviders());
+        } catch (error) {
+          providers = String(error && error.message);
+        }
+        return sendJson(res, 200, { ok: true, keys, proto, providers });
+      }
+      if (method === 'POST' && (tail === '/activity' || tail === '/activity/')) {
+        const body = await readJson(req);
+        const ids = Array.isArray(body.sessions) ? body.sessions.slice(0, 12) : [];
+        const sessions = {};
+        await Promise.all(
+          ids.map(async (id) => {
+            const age = await quietFor(ctx, String(id));
+            if (typeof age === 'number' && isFinite(age)) sessions[String(id)] = Math.max(0, Math.round(age));
+          }),
+        );
+        return sendJson(res, 200, { ok: true, sessions });
+      }
+      if (method === 'GET' && (tail === '/models' || tail === '/models/')) {
+        const models = await listModels(ctx);
+        return sendJson(res, 200, { ok: true, models });
+      }
+      if (method === 'GET' && (tail === '/health' || tail === '/health/')) {
+        return sendJson(res, 200, { ok: true, llm: Boolean(currentRoute(ctx)) });
+      }
+      return sendJson(res, 404, { ok: false, reason: 'not-found' });
+    } catch (error) {
+      return sendJson(res, 200, {
+        ok: false,
+        reason: 'error',
+        message: String((error && error.message) || error),
+        line: '',
+        points: [],
+      });
+    }
+  };
+
+  const registerTools = () => {
+    const tools = typeof ctx.get === 'function' ? ctx.get('tools') : null;
+    if (!tools || typeof tools.register !== 'function') return null;
+    return tools.register(
+      {
+        name: 'junimo_emote',
+        description:
+          'Make the Stardew Valley Junimo pet in the corner react. Use it at genuinely notable moments (a bug found, a task finished, something surprising) — not after every message. The pet shows the emote and may chirp.',
+        parameters: {
+          type: 'object',
+          properties: {
+            emote: {
+              type: 'string',
+              enum: ['alert', 'question', 'heart', 'sleep', 'happy', 'x', 'note', 'angry', 'blush', 'pause', 'sad', 'game'],
+              description: 'Which emote bubble to show.',
+            },
+            sound: {
+              type: 'string',
+              enum: ['none', 'alert', 'done', 'hello', 'error'],
+              description: 'Which chirp to play. Defaults to none.',
+            },
+            note: {
+              type: 'string',
+              description: 'Optional one-line caption shown next to the pet (<= 40 chars).',
+            },
+          },
+          required: ['emote'],
+          additionalProperties: false,
+        },
+        output: {
+          schema: {
+            type: 'object',
+            properties: { ok: { type: 'boolean' }, emote: { type: 'string' } },
+            required: ['ok'],
+            additionalProperties: true,
+          },
+          render(_args, value) {
+            return [{ type: 'text', text: value && value.ok ? `祝尼魔做了个 ${value.emote} 的表情。` : '祝尼魔没反应。' }];
+          },
+        },
+        async execute(args) {
+          const emote = typeof args.emote === 'string' ? args.emote : 'note';
+          const sound = typeof args.sound === 'string' ? args.sound : 'none';
+          const note = typeof args.note === 'string' ? clip(args.note, 60) : '';
+          push({ kind: 'emote', emote, sound, note });
+          return { ok: true, emote };
+        },
+      },
+      {},
+    );
+  };
+
+  return {
+    route: { kind: 'prefix', path: API_PREFIX, handler },
+    registerTools,
+    push,
+  };
+}

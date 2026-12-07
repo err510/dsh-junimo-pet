@@ -1,0 +1,37 @@
+{
+  "name": "@local/dsh-junimo-pet",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Junimo alerts for the DSH Web UI: an authentic Stardew Valley Junimo that chirps when an approval sits unanswered or a session stalls, and recaps each finished reply.",
+  "icon": "./icon.svg",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "host.js",
+    "client.js",
+    "locale",
+    "icon.svg",
+    "cordis.patch.yml",
+    "docs",
+    "LICENSE",
+    "README.md",
+    "test"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": []
+    }
+  }
+}
