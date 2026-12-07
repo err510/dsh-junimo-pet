@@ -1201,7 +1201,7 @@ window.__ModuleLoader__.load({
 .jp-recap-status{margin:2px 7px 4px;padding:3px 5px;background:#f3f0e2;border-left:3px solid #8a9a6a;color:#4a5338;font-weight:500;line-height:1.35;word-break:break-all}
 .jp-recap-error{margin:2px 7px 4px;padding:3px 5px;background:#ffe9e3;border-left:3px solid #d4553b;color:#8a2f1c;font-weight:500;line-height:1.35;word-break:break-all}
 .jp-note{position:fixed;z-index:9;display:flex;flex-direction:column;gap:6px;box-sizing:border-box;padding:8px;background:#fdf3d8;border:2px solid #7a4a21;box-shadow:inset 0 0 0 2px #e8c98f,3px 3px 0 rgba(24,34,14,.25);color:#3a2418;font-family:'JunimoPixel',ui-monospace,SFMono-Regular,Menlo,"PingFang SC",monospace;line-height:1.5;text-align:left;pointer-events:auto;-webkit-font-smoothing:none;overflow:hidden}
-.jp-note-head{display:flex;align-items:center;justify-content:space-between;flex:0 0 auto;cursor:grab;touch-action:none;user-select:none}
+.jp-note-head{cursor:grab;user-select:none;-webkit-user-select:none;display:flex;align-items:center;justify-content:space-between;flex:0 0 auto;cursor:grab;touch-action:none;user-select:none}
 .jp-note-head:active{cursor:grabbing}
 .jp-note-name{font-weight:600;color:#5c3a18}
 .jp-note-x{border:0;background:none;font:inherit;color:#7a4a21;cursor:pointer;padding:0 3px;line-height:1}
@@ -1220,7 +1220,12 @@ window.__ModuleLoader__.load({
 .jp-note-sec{display:flex;flex-direction:column;min-height:0;overflow:hidden}
 .jp-note-todos{flex-grow:0;flex-shrink:0}
 .jp-note-notes{flex:1 1 auto}
-.jp-note-title{display:flex;align-items:center;justify-content:space-between;gap:6px;flex:0 0 auto;font-weight:600;color:#7a4a21;border-bottom:1px dashed #c9a668;padding-bottom:2px}
+.jp-note-title{display:flex;align-items:center;justify-content:space-between;gap:6px;flex:0 0 auto;font-weight:600;color:#7a4a21;border-bottom:1px dashed #c9a668;padding-bottom:2px;cursor:pointer;user-select:none;-webkit-user-select:none}
+.jp-note-title:hover{color:#5d3617}
+.jp-note-title-text{display:inline-flex;align-items:center;gap:3px}
+.jp-note-caret{display:inline-block;width:1em;text-align:center;color:#a8874a;font-weight:400}
+.jp-note-title:hover .jp-note-caret{color:#7a4a21}
+.jp-note-sec-collapsed .jp-note-title{border-bottom-color:transparent}
 .jp-note-tools{display:flex;align-items:center;gap:4px;flex:0 0 auto}
 .jp-note-clear{flex:0 0 auto;padding:0 5px;border:1px solid #c9a668;background:transparent;color:#9a6a4a;font:inherit;font-size:.85em;line-height:1.4;cursor:pointer}
 .jp-note-clear:hover{background:#f3dcc4;color:#8a2f1c}
@@ -2236,11 +2241,12 @@ window.__ModuleLoader__.load({
     const NOTE_KEY = 'dsh-junimo-pet:note:v1';
 
     const NOTE_DEFAULT = { x: null, y: null, w: 320, h: 470, split: 0.45, text: 84, editArea: 110 };
+const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
     const NOTE_MIN_W = 260;
     const NOTE_MIN_H = 280;
 
     function loadNote() {
-      const base = { text: '', todos: [], notes: [], updatedAt: 0, layout: Object.assign({}, NOTE_DEFAULT) };
+      const base = { text: '', todos: [], notes: [], updatedAt: 0, layout: Object.assign({}, NOTE_DEFAULT), collapsed: Object.assign({}, NOTE_COLLAPSED) };
       try {
         const raw = window.localStorage.getItem(NOTE_KEY);
         if (!raw) return base;
@@ -2261,6 +2267,14 @@ window.__ModuleLoader__.load({
             : [],
           notes: Array.isArray(parsed.notes) ? parsed.notes.filter((item) => typeof item === 'string') : [],
           updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0,
+          collapsed: (() => {
+            const raw = parsed.collapsed && typeof parsed.collapsed === 'object' ? parsed.collapsed : {};
+            return {
+              panel: raw.panel === true,
+              todos: raw.todos === true,
+              notes: raw.notes === true,
+            };
+          })(),
           layout: (() => {
             const raw = parsed.layout && typeof parsed.layout === 'object' ? parsed.layout : {};
             const num = (value, fallback) => (typeof value === 'number' && Number.isFinite(value) ? value : fallback);
@@ -2622,14 +2636,29 @@ window.__ModuleLoader__.load({
       const anchored = () =>
         Object.assign({}, layout, { x: layout.x == null ? 12 : layout.x, y: layout.y == null ? 12 : layout.y });
 
+      const toggleCollapsed = (key) => {
+        const current = (noteRef.current && noteRef.current.collapsed) || {};
+        update({ collapsed: Object.assign({}, NOTE_COLLAPSED, current, { [key]: !current[key] }) });
+      };
+
       const startDrag = (event) => {
         if (event.button != null && event.button !== 0) return;
         if (event.target && event.target.closest && event.target.closest('button')) return;
         const from = anchored();
+        let moved = false;
         beginPointer(
           event,
-          (e, sx, sy) => updateQuiet({ layout: clampLayout(Object.assign({}, from, { x: from.x + (e.clientX - sx), y: from.y + (e.clientY - sy) })) }),
-          () => saveNote(noteRef.current),
+          (e, sx, sy) => {
+            if (!moved) {
+              if (Math.abs(e.clientX - sx) <= 3 && Math.abs(e.clientY - sy) <= 3) return;
+              moved = true;
+            }
+            updateQuiet({ layout: clampLayout(Object.assign({}, from, { x: from.x + (e.clientX - sx), y: from.y + (e.clientY - sy) })) });
+          },
+          () => {
+            saveNote(noteRef.current);
+            if (!moved) toggleCollapsed('panel');
+          },
         );
       };
 
@@ -2821,6 +2850,11 @@ window.__ModuleLoader__.load({
 
       if (!open) return null;
 
+      const collapsed = note.collapsed || NOTE_COLLAPSED;
+      const panelCollapsed = collapsed.panel === true;
+      const todosCollapsed = collapsed.todos === true;
+      const notesCollapsed = collapsed.notes === true;
+
       const visibleTodos = sortTodos(Array.isArray(note.todos) ? note.todos : []);
 
       const style = {
@@ -2828,7 +2862,7 @@ window.__ModuleLoader__.load({
         left: (layout.x == null ? 12 : layout.x) + 'px',
         top: (layout.y == null ? 12 : layout.y) + 'px',
         width: layout.w + 'px',
-        height: layout.h + 'px',
+        height: panelCollapsed ? 'auto' : layout.h + 'px',
         fontSize: fontPx + 'px',
         visibility: ready ? 'visible' : 'hidden',
       };
@@ -2947,10 +2981,15 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { className: 'jp-note-head', onPointerDown: startDrag, onContextMenu: (e) => e.preventDefault() },
-          h('span', { className: 'jp-note-name' }, '便签'),
+          h(
+            'span',
+            { className: 'jp-note-name' },
+            h('span', { className: 'jp-note-caret', 'data-junimo-caret': 'panel' }, panelCollapsed ? '▸' : '▾'),
+            '便签',
+          ),
           h('button', { type: 'button', className: 'jp-note-x', 'aria-label': '关闭', onClick: onClose }, '×'),
         ),
-        h(
+        panelCollapsed ? null : h(
           'div',
           { className: 'jp-note-textwrap' },
           h('textarea', {
@@ -2963,25 +3002,33 @@ window.__ModuleLoader__.load({
           }),
           h('div', { className: 'jp-note-grip', onPointerDown: startTextResize, title: '拖动调整输入框高度' }),
         ),
-        h(
+        panelCollapsed ? null : h(
           'div',
           { className: 'jp-note-actions' },
           h('button', { type: 'button', className: 'jp-note-btn', disabled: busy, onClick: run }, busy ? '整理中…' : '一键整理'),
         ),
         error ? h('div', { className: 'jp-note-err' }, error) : null,
-        h(
+        panelCollapsed ? null : h(
           'div',
           { className: 'jp-note-body', ref: bodyRef },
           h(
             'div',
-            { className: 'jp-note-sec jp-note-todos', style: { flexBasis: layout.split * 100 + '%' } },
+            {
+              className: 'jp-note-sec jp-note-todos' + (todosCollapsed ? ' jp-note-sec-collapsed' : ''),
+              style: todosCollapsed ? { flexBasis: 'auto' } : { flexBasis: layout.split * 100 + '%' },
+            },
             h(
               'div',
-              { className: 'jp-note-title' },
-              h('span', null, '待办'),
+              { className: 'jp-note-title', onClick: () => toggleCollapsed('todos'), title: todosCollapsed ? '展开待办' : '收起待办' },
               h(
                 'span',
-                { className: 'jp-note-tools' },
+                { className: 'jp-note-title-text' },
+                h('span', { className: 'jp-note-caret' }, todosCollapsed ? '▸' : '▾'),
+                '待办',
+              ),
+              h(
+                'span',
+                { className: 'jp-note-tools', onClick: (e) => e.stopPropagation() },
                 h(
                   'button',
                   {
@@ -2999,7 +3046,9 @@ window.__ModuleLoader__.load({
                 ),
               ),
             ),
-            h(
+            todosCollapsed
+              ? null
+              : h(
               'div',
               { className: 'jp-note-list' },
               visibleTodos.length
@@ -3048,14 +3097,22 @@ window.__ModuleLoader__.load({
           h('div', { className: 'jp-note-split', onPointerDown: startSplit, title: '拖动调整两块的高度' }),
           h(
             'div',
-            { className: 'jp-note-sec jp-note-notes' },
+            {
+              className: 'jp-note-sec jp-note-notes' + (notesCollapsed ? ' jp-note-sec-collapsed' : ''),
+              style: notesCollapsed ? { flex: '0 0 auto' } : undefined,
+            },
             h(
               'div',
-              { className: 'jp-note-title' },
-              h('span', null, '记事'),
+              { className: 'jp-note-title', onClick: () => toggleCollapsed('notes'), title: notesCollapsed ? '展开记事' : '收起记事' },
               h(
                 'span',
-                { className: 'jp-note-tools' },
+                { className: 'jp-note-title-text' },
+                h('span', { className: 'jp-note-caret' }, notesCollapsed ? '▸' : '▾'),
+                '记事',
+              ),
+              h(
+                'span',
+                { className: 'jp-note-tools', onClick: (e) => e.stopPropagation() },
                 h(
                   'button',
                   {
@@ -3073,7 +3130,9 @@ window.__ModuleLoader__.load({
                 ),
               ),
             ),
-            h(
+            notesCollapsed
+              ? null
+              : h(
               'div',
               {
                 className: 'jp-note-list' + (editing && editing.kind === 'notes' ? ' jp-note-list-editing' : ''),
@@ -3103,9 +3162,11 @@ window.__ModuleLoader__.load({
               h('button', { type: 'button', className: 'jp-note-danger', onClick: () => removeItem(itemMenu.kind, itemMenu.id) }, '删除'),
             )
           : null,
-        ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'].map((dir) =>
-          h('div', { key: dir, className: 'jp-note-handle jp-note-handle-' + dir, onPointerDown: startResize(dir) }),
-        ),
+        panelCollapsed
+          ? null
+          : ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'].map((dir) =>
+              h('div', { key: dir, className: 'jp-note-handle jp-note-handle-' + dir, onPointerDown: startResize(dir) }),
+            ),
       );
     }
 

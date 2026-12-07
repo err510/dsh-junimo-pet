@@ -402,6 +402,52 @@ if (editInput) {
   check(Boolean(native) && native.tagName === 'INPUT' && native.type === 'checkbox', '仍然是原生 checkbox，可键盘操作');
 }
 
+/* 14.3 点标题折叠区块，点按钮不折叠 */
+{
+  const todosSec = document.querySelector('.jp-note-todos');
+  const titleOf = (sec) => sec.querySelector('.jp-note-title');
+  check(Boolean(todosSec.querySelector('.jp-note-list')), '待办列表默认展开');
+  await click(titleOf(todosSec));
+  check(!todosSec.querySelector('.jp-note-list'), '点“待办”标题收起列表');
+  check(todosSec.querySelector('.jp-note-caret').textContent === '▸', '收起后箭头朝右');
+  await click(titleOf(todosSec));
+  check(Boolean(todosSec.querySelector('.jp-note-list')), '再点一次重新展开');
+
+  await act(async () => {
+    todosSec.querySelector('.jp-note-tools').dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+  });
+  await flush();
+  check(Boolean(todosSec.querySelector('.jp-note-list')), '点工具按钮区域不会触发折叠');
+
+  const notesSec = document.querySelector('.jp-note-notes');
+  await click(titleOf(notesSec));
+  check(!notesSec.querySelector('.jp-note-list'), '记事也能单独折叠');
+  const saved = JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}');
+  check(saved.collapsed && saved.collapsed.notes === true, '折叠状态写进了存储');
+  await click(titleOf(notesSec));
+  check(Boolean(notesSec.querySelector('.jp-note-list')), '记事重新展开');
+}
+
+/* 14.4 点便签标题栏折叠整个面板；拖动则只是移动 */
+{
+  const head = document.querySelector('.jp-note-head');
+  await pointer(head, 'pointerdown', 300, 40);
+  await pointer(win, 'pointerup', 300, 40);
+  check(!document.querySelector('.jp-note-body'), '点便签标题收起整个面板');
+  check(document.querySelector('.jp-note-caret[data-junimo-caret="panel"]').textContent === '▸', '面板箭头朝右');
+  await pointer(head, 'pointerdown', 300, 40);
+  await pointer(win, 'pointerup', 300, 40);
+  check(Boolean(document.querySelector('.jp-note-body')), '再点一次展开整个面板');
+
+  const before = JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').layout;
+  await pointer(head, 'pointerdown', 300, 40);
+  await pointer(win, 'pointermove', 340, 90);
+  await pointer(win, 'pointerup', 340, 90);
+  const after = JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').layout;
+  check(Boolean(document.querySelector('.jp-note-body')), '拖动标题不会折叠面板');
+  check(after.x !== before.x || after.y !== before.y, '拖动标题是移动面板', before.x + ',' + before.y + ' → ' + after.x + ',' + after.y);
+}
+
 /* 14.2 全天用勾选框，不再靠 00:00 猜 */
 {
   const wholeRow = [...document.querySelectorAll('.jp-note-item')].find((n) => (n.textContent || '').includes('买猫粮'));
