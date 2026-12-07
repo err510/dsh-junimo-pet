@@ -415,8 +415,18 @@ if (editInput) {
   check(panel.style.height === 'auto', '收起一块后面板高度跟着内容走', panel.style.height);
   const notesSecNow = document.querySelector('.jp-note-notes');
   check(Boolean(notesSecNow.style.maxHeight), '剩下那块有高度上限，不会撑爆', notesSecNow.style.maxHeight);
-  check(!document.querySelector('.jp-note-handle'), '高度自动时收起缩放手柄，避免拖了没反应');
-  await click(titleOf(todosSec));
+  check(Boolean(document.querySelector('.jp-note-handle')), '折叠时仍然保留缩放手柄');
+  const southHandle = document.querySelector('.jp-note-handle-s');
+  await pointer(southHandle, 'pointerdown', 300, 400);
+  await pointer(win, 'pointermove', 300, 470);
+  await pointer(win, 'pointerup', 300, 470);
+  check(/px$/.test(panel.style.height), '折叠状态下拖边框也能改成固定高度', panel.style.height);
+  const afterResize = JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').layout;
+  check(afterResize.hAuto === false, '手动拖过高度的标记已保存', String(afterResize.hAuto));
+  const todosSecNow = document.querySelector('.jp-note-todos');
+  const notesSecFixed = document.querySelector('.jp-note-notes');
+  check(!notesSecFixed.style.maxHeight, '固定高度时不再需要上限，直接占满');
+  await click(titleOf(todosSecNow));
   check(Boolean(todosSec.querySelector('.jp-note-list')), '再点一次重新展开');
   check(/px$/.test(panel.style.height), '展开后恢复固定高度', panel.style.height);
 

@@ -2240,7 +2240,7 @@ window.__ModuleLoader__.load({
      * ------------------------------------------------------------------ */
     const NOTE_KEY = 'dsh-junimo-pet:note:v1';
 
-    const NOTE_DEFAULT = { x: null, y: null, w: 320, h: 470, split: 0.45, text: 84, editArea: 110 };
+    const NOTE_DEFAULT = { x: null, y: null, w: 320, h: 470, split: 0.45, text: 84, editArea: 110, hAuto: true };
 const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
     const NOTE_MIN_W = 260;
     const NOTE_MIN_H = 280;
@@ -2286,6 +2286,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
               split: Math.min(0.8, Math.max(0.2, num(raw.split, NOTE_DEFAULT.split))),
               text: Math.min(400, Math.max(48, num(raw.text, NOTE_DEFAULT.text))),
               editArea: Math.min(400, Math.max(60, num(raw.editArea, NOTE_DEFAULT.editArea))),
+              hAuto: raw.hAuto !== false,
             };
           })(),
         };
@@ -2567,7 +2568,16 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         const y = Math.min(Math.max(0, next.y), Math.max(0, vh - h));
         const text = Math.min(Math.max(48, next.text == null ? NOTE_DEFAULT.text : next.text), Math.max(48, h - 220));
         const editArea = Math.min(Math.max(60, next.editArea == null ? NOTE_DEFAULT.editArea : next.editArea), Math.max(60, h - 180));
-        return { x, y, w, h, split: Math.min(0.8, Math.max(0.2, next.split)), text, editArea };
+        return {
+          x,
+          y,
+          w,
+          h,
+          split: Math.min(0.8, Math.max(0.2, next.split)),
+          text,
+          editArea,
+          hAuto: next.hAuto !== false,
+        };
       };
 
       React.useEffect(() => {
@@ -2638,7 +2648,12 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
 
       const toggleCollapsed = (key) => {
         const current = (noteRef.current && noteRef.current.collapsed) || {};
-        update({ collapsed: Object.assign({}, NOTE_COLLAPSED, current, { [key]: !current[key] }) });
+        const layoutNow = (noteRef.current && noteRef.current.layout) || NOTE_DEFAULT;
+        update({
+          collapsed: Object.assign({}, NOTE_COLLAPSED, current, { [key]: !current[key] }),
+          /* 每次折叠/展开都先回到“高度跟随内容”，拖过边框再交回手动 */
+          layout: Object.assign({}, layoutNow, { hAuto: true }),
+        });
       };
 
       const startDrag = (event) => {
@@ -2665,6 +2680,12 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
       const startResize = (dir) => (event) => {
         if (event.button != null && event.button !== 0) return;
         const from = anchored();
+        /* 折叠时面板是 auto 高度，先把当前真实高度量下来，拖动才有基准 */
+        if (from.hAuto !== false && panelRef.current) {
+          const measured = Math.round(panelRef.current.getBoundingClientRect().height);
+          if (measured > 0) from.h = measured;
+        }
+        from.hAuto = false;
         beginPointer(
           event,
           (e, sx, sy) => {
@@ -2689,7 +2710,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
               if (dir.indexOf('n') >= 0) y = from.y + (from.h - NOTE_MIN_H);
               h = NOTE_MIN_H;
             }
-            updateQuiet({ layout: clampLayout({ x, y, w, h, split: from.split }) });
+            updateQuiet({ layout: clampLayout({ x, y, w, h, split: from.split, hAuto: from.hAuto }) });
           },
           () => saveNote(noteRef.current),
         );
@@ -2855,6 +2876,8 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
       const todosCollapsed = collapsed.todos === true;
       const notesCollapsed = collapsed.notes === true;
       const shrinkToFit = panelCollapsed || todosCollapsed || notesCollapsed;
+      /* 面板高度是否跟随内容：折叠时默认跟随，用户一旦拖过边框就交给他自己定 */
+      const autoHeight = shrinkToFit && layout.hAuto !== false;
       /* 只剩一块时给它一个上限，别把面板撑过原来的高度 */
       const capH = Math.max(90, layout.h - (layout.text == null ? NOTE_DEFAULT.text : layout.text) - 118);
 
@@ -2865,7 +2888,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         left: (layout.x == null ? 12 : layout.x) + 'px',
         top: (layout.y == null ? 12 : layout.y) + 'px',
         width: layout.w + 'px',
-        height: shrinkToFit ? 'auto' : layout.h + 'px',
+        height: autoHeight ? 'auto' : layout.h + 'px',
         fontSize: fontPx + 'px',
         visibility: ready ? 'visible' : 'hidden',
       };
@@ -3021,7 +3044,9 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
               style: todosCollapsed
                 ? { flexBasis: 'auto' }
                 : notesCollapsed
-                  ? { flexBasis: 'auto', maxHeight: capH + 'px' }
+                  ? autoHeight
+                    ? { flexBasis: 'auto', maxHeight: capH + 'px' }
+                    : { flex: '1 1 auto' }
                   : { flexBasis: layout.split * 100 + '%' },
             },
             h(
@@ -3106,7 +3131,13 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
             'div',
             {
               className: 'jp-note-sec jp-note-notes' + (notesCollapsed ? ' jp-note-sec-collapsed' : ''),
-              style: notesCollapsed ? { flex: '0 0 auto' } : todosCollapsed ? { maxHeight: capH + 'px' } : undefined,
+              style: notesCollapsed
+                ? { flex: '0 0 auto' }
+                : todosCollapsed
+                  ? autoHeight
+                    ? { maxHeight: capH + 'px' }
+                    : { flex: '1 1 auto' }
+                  : undefined,
             },
             h(
               'div',
@@ -3169,7 +3200,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
               h('button', { type: 'button', className: 'jp-note-danger', onClick: () => removeItem(itemMenu.kind, itemMenu.id) }, '删除'),
             )
           : null,
-        shrinkToFit
+        panelCollapsed
           ? null
           : ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'].map((dir) =>
               h('div', { key: dir, className: 'jp-note-handle jp-note-handle-' + dir, onPointerDown: startResize(dir) }),
