@@ -80,7 +80,22 @@ let reply = {
   notes: ['今天下雨了，睡得很好'],
 };
 globalThis.fetch = (url, init) => {
-  calls.push({ url: String(url), body: init && init.body ? JSON.parse(init.body) : null });
+  const target = String(url);
+  /* 模型列表单独给一份，别混进 /organize 的调用记录 */
+  if (target.indexOf('/models') >= 0) {
+    return Promise.resolve({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          ok: true,
+          models: [
+            { provider: 'p', model: 'm1', label: 'm1' },
+            { provider: 'q', model: 'm2', label: 'm2' },
+          ],
+        }),
+    });
+  }
+  calls.push({ url: target, body: init && init.body ? JSON.parse(init.body) : null });
   return Promise.resolve({ ok: true, json: () => Promise.resolve(reply) });
 };
 
@@ -1120,6 +1135,109 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
     const stored = JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}');
     check((stored.todos || []).some((t) => t.allDay === true), '存储里保留了 allDay');
   }
+}
+
+/* 19. AI 播报开关和「选模型」解耦（回归 m08124） */
+{
+  const prefsNow = () => JSON.parse(win.localStorage.getItem('dsh-junimo-pet:v1') || '{}');
+  const openMenu = async () => {
+    /* 菜单是开关：已经开着就别再右键，否则会被关掉 */
+    if (document.querySelector('.jp-menu')) return;
+    await act(async () => {
+      document.querySelector('.jp-pet').dispatchEvent(
+        new win.MouseEvent('contextmenu', { bubbles: true, clientX: 400, clientY: 300 }),
+      );
+    });
+    await flush(80);
+  };
+  const menuBtn = (label) =>
+    [...document.querySelectorAll('.jp-menu button')].find((b) => b.textContent.trim().startsWith(label));
+
+  await openMenu();
+  if (prefsNow().talk) {
+    await click(menuBtn('AI 播报'));
+    await flush(80);
+  }
+  check(prefsNow().talk !== true, '19 起点：播报是关的');
+
+  /* 从「模型」里选一个：不该顺手把播报打开 */
+  await click(menuBtn('模型'));
+  await flush(200);
+  const item = document.querySelector('.jp-picker-item');
+  check(Boolean(item), '19 选择器里有模型');
+  if (item) await click(item);
+  await flush(120);
+  check(prefsNow().talk !== true, '选模型不会顺手打开 AI 播报', JSON.stringify(prefsNow()));
+  check(prefsNow().aiModel === 'm1', '模型已切换', String(prefsNow().aiModel));
+
+  /* 播报那一行：已经有模型就直接开，不再弹选择器 */
+  await openMenu();
+  await click(menuBtn('AI 播报'));
+  await flush(120);
+  check(prefsNow().talk === true, '点播报直接打开', JSON.stringify(prefsNow()));
+  check(!document.querySelector('.jp-picker'), '没有弹选择器');
+
+  await openMenu();
+  await click(menuBtn('AI 播报'));
+  await flush(80);
+  check(prefsNow().talk !== true, '再点一次关掉播报');
+
+  /* 没选模型时：便签给「去选模型」按钮，点了能直接打开选择器。
+     便签面板是在打开时从 localStorage 读 prefs 的，所以先关掉、改存储、再打开 */
+  const closeNow = document.querySelector('.jp-note-x');
+  if (closeNow) {
+    await click(closeNow);
+    await flush(80);
+  }
+  const beforeRaw = win.localStorage.getItem('dsh-junimo-pet:v1');
+  win.localStorage.setItem(
+    'dsh-junimo-pet:v1',
+    JSON.stringify(Object.assign({}, prefsNow(), { aiProvider: '', aiModel: '' })),
+  );
+  await openMenu();
+  await click(menuBtn('便签'));
+  await flush(150);
+  const box = document.querySelector('.jp-note-text');
+  check(Boolean(box), '19 便签打开');
+  if (box) {
+    const setter = Object.getOwnPropertyDescriptor(win.HTMLTextAreaElement.prototype, 'value').set;
+    await act(async () => {
+      setter.call(box, '买猫粮');
+      box.dispatchEvent(new win.Event('input', { bubbles: true }));
+    });
+    await flush(80);
+  }
+  const sendCalls = calls.length;
+  await click(byText('button', '一键整理'));
+  await flush(120);
+  const errBox = document.querySelector('.jp-note-err');
+  check(Boolean(errBox) && /还没选模型/.test(errBox.textContent), '没模型时给出明确提示', errBox ? errBox.textContent : '');
+  check(calls.length === sendCalls, '没模型时不发请求');
+  const pickBtn = document.querySelector('.jp-note-err-btn');
+  check(Boolean(pickBtn), '提示旁边有「去选模型」按钮');
+  if (pickBtn) await click(pickBtn);
+  await flush(200);
+  check(Boolean(document.querySelector('.jp-menu')), '点了能直接打开菜单');
+  check(Boolean(document.querySelector('.jp-picker-item')), '并直接打开模型列表');
+
+  /* 选完模型回来，不用关面板重开就能整理 */
+  const pickItem = document.querySelector('.jp-picker-item');
+  if (pickItem) await click(pickItem);
+  await flush(150);
+  const beforeRun = calls.length;
+  await click(byText('button', '一键整理'));
+  await flush(200);
+  check(calls.length === beforeRun + 1, '选完模型回来能直接整理', String(calls.length - beforeRun));
+  const lastCall = calls[calls.length - 1];
+  check(lastCall && lastCall.url.endsWith('/organize') && lastCall.body.model === 'm1', '用的是刚选的模型', lastCall ? JSON.stringify(lastCall.body) : 'none');
+  check(!document.querySelector('.jp-note-err'), '整理成功后错误提示消失');
+
+  /* 复原 */
+  if (beforeRaw) win.localStorage.setItem('dsh-junimo-pet:v1', beforeRaw);
+  await flush(80);
+  const closeAgain = document.querySelector('.jp-note-x');
+  if (closeAgain) await click(closeAgain);
+  await flush(80);
 }
 
 const failed = results.filter((r) => !r.ok);

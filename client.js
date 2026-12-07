@@ -1194,7 +1194,7 @@ window.__ModuleLoader__.load({
 @keyframes jp-blink{0%,93%,100%{transform:scaleY(1)}96%{transform:scaleY(.1)}}
 .jp-bubble-svg{position:absolute;left:50%;bottom:calc(100% + 3px);transform:translateX(-50%);transform-origin:50% 100%;pointer-events:none;filter:drop-shadow(2px 2px 0 rgba(24,34,14,.25));animation:jp-pop .26s steps(2,end)}
 @keyframes jp-pop{0%{transform:translateX(-50%) scale(.5);opacity:0}100%{transform:translateX(-50%) scale(1);opacity:1}}
-.jp-menu{font-family:'JunimoPixel',ui-monospace,SFMono-Regular,Menlo,"PingFang SC",monospace;-webkit-font-smoothing:none;position:absolute;left:50%;bottom:calc(100% + 14px);transform:translateX(-50%);min-width:150px;max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px);overflow-y:auto;overscroll-behavior:contain;padding:6px;box-sizing:border-box;background:#fffdf2;border:2px solid #2c4416;box-shadow:3px 3px 0 rgba(24,34,14,.3);font-weight:600;font-size:12px;line-height:1.4;z-index:7;pointer-events:auto;text-align:left}
+.jp-menu{font-family:'JunimoPixel',ui-monospace,SFMono-Regular,Menlo,"PingFang SC",monospace;-webkit-font-smoothing:none;position:absolute;left:50%;bottom:calc(100% + 14px);transform:translateX(-50%);min-width:150px;max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px);overflow-y:auto;overscroll-behavior:contain;padding:6px;box-sizing:border-box;background:#fffdf2;border:2px solid #2c4416;box-shadow:3px 3px 0 rgba(24,34,14,.3);font-weight:600;font-size:12px;line-height:1.4;z-index:12;pointer-events:auto;text-align:left}
 .jp-menu button{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:5px 7px;border:0;background:none;color:#22301a;font:inherit;text-align:left;cursor:pointer}
 .jp-menu button:hover,.jp-menu button:focus-visible{background:#dff0c4;outline:none}
 .jp-menu .jp-menu-value{color:#5c7040;font-weight:500}
@@ -1215,7 +1215,8 @@ window.__ModuleLoader__.load({
 .jp-note-btn{flex:1;padding:4px 6px;border:2px solid #7a4a21;background:#e8c98f;color:#3a2418;font:inherit;font-weight:600;cursor:pointer}
 .jp-note-btn:hover:not(:disabled){background:#f0d8a8}
 .jp-note-btn:disabled{opacity:.6;cursor:default}
-.jp-note-err{color:#8a2f1c;background:#ffe9e3;border-left:3px solid #d4553b;padding:3px 5px;word-break:break-all;flex:0 0 auto}
+.jp-note-err{color:#8a2f1c;background:#ffe9e3;border-left:3px solid #d4553b;padding:3px 5px;word-break:break-all;flex:0 0 auto;display:flex;align-items:center;gap:6px;justify-content:space-between}
+.jp-note-err-btn{flex:0 0 auto;font:inherit;font-size:.95em;padding:1px 6px;border:2px solid #8a2f1c;background:#fff;color:#8a2f1c;cursor:pointer;box-shadow:1px 1px 0 rgba(24,34,14,.25)}
 .jp-note-body{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
 .jp-note-sec{display:flex;flex-direction:column;min-height:0;overflow:hidden}
 .jp-note-todos{flex-grow:0;flex-shrink:0}
@@ -1651,6 +1652,9 @@ window.__ModuleLoader__.load({
 
         /* declared before every effect that references them */
         const [pickerOpen, setPickerOpen] = React.useState(false);
+        /* 从「AI 播报」那一行打开选择器时，选完要顺手把播报打开；
+           从「模型」那一行打开时只选模型，不动播报开关 */
+        const [pickerIntent, setPickerIntent] = React.useState('model');
         const [models, setModels] = React.useState([]);
         const [modelsLoading, setModelsLoading] = React.useState(false);
         const drag = React.useRef(null);
@@ -2112,13 +2116,18 @@ window.__ModuleLoader__.load({
                     role: 'menuitemcheckbox',
                     'aria-checked': prefs.talk ? 'true' : 'false',
                     onClick: () => {
-                      if (!prefs.talk) {
-                        /* turning it on needs a model first: show the picker
-                           above the menu, which stays open underneath */
-                        setPickerOpen(true);
+                      if (prefs.talk) {
+                        patchPrefs({ talk: false });
                         return;
                       }
-                      patchPrefs({ talk: false });
+                      if (prefs.aiProvider && prefs.aiModel) {
+                        /* 已经选过模型：直接开，不再弹选择器 */
+                        patchPrefs({ talk: true });
+                        return;
+                      }
+                      /* 还没有模型：先选一个，选完顺手打开播报 */
+                      setPickerIntent('talk');
+                      setPickerOpen(true);
                     },
                   },
                   h('span', null, copy.talk),
@@ -2134,6 +2143,7 @@ window.__ModuleLoader__.load({
                     role: 'menuitem',
                     title: copy.modelHint,
                     onClick: () => {
+                      setPickerIntent('model');
                       setPickerOpen((open) => !open);
                     },
                   },
@@ -2198,7 +2208,11 @@ window.__ModuleLoader__.load({
                             'jp-picker-item' +
                             (item.provider === prefs.aiProvider && item.model === prefs.aiModel ? ' jp-picker-active' : ''),
                           onClick: () => {
-                            patchPrefs({ aiProvider: item.provider, aiModel: item.model, talk: true });
+                            patchPrefs(
+                              pickerIntent === 'talk'
+                                ? { aiProvider: item.provider, aiModel: item.model, talk: true }
+                                : { aiProvider: item.provider, aiModel: item.model },
+                            );
                             setPickerOpen(false);
                             setMenuOpen(false);
                           },
@@ -2214,6 +2228,11 @@ window.__ModuleLoader__.load({
             onClose: () => setNoteOpen(false),
             fontPx: Math.max(11, Math.round(size * 0.13)),
             onHoverLeave: () => setHover(false),
+            onPickModel: () => {
+              setPickerIntent('model');
+              setMenuOpen(true);
+              setPickerOpen(true);
+            },
           }),
           h(
             'button',
@@ -2527,10 +2546,11 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
       return new Date(at).toISOString();
     }
 
-    function NotePanel({ open, onClose, fontPx, onHoverLeave }) {
+    function NotePanel({ open, onClose, fontPx, onHoverLeave, onPickModel }) {
       const [note, setNote] = React.useState(loadNote);
       const [busy, setBusy] = React.useState(false);
       const [error, setError] = React.useState('');
+      const [needModel, setNeedModel] = React.useState(false);
       const [now, setNow] = React.useState(Date.now());
       const [ready, setReady] = React.useState(false);
       const [editing, setEditing] = React.useState(null);
@@ -2555,7 +2575,6 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
       const panelRef = React.useRef(null);
       const bodyRef = React.useRef(null);
       const noteRef = React.useRef(note);
-      const prefs = React.useMemo(() => loadPrefs(), [open]);
 
       noteRef.current = note;
       const layout = note.layout;
@@ -2924,13 +2943,17 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
       const run = () => {
         const text = note.text.trim();
         if (!text || busy) return;
-        if (!prefs.aiProvider || !prefs.aiModel) {
-          setError('先在右键菜单里选一个模型');
+        /* 每次都现读：从「去选模型」里刚选完，回来点整理要能立刻用上 */
+        const picked = loadPrefs();
+        if (!picked.aiProvider || !picked.aiModel) {
+          setError('还没选模型：右键菜单 →「模型」里挑一个，再回来整理');
+          setNeedModel(true);
           return;
         }
         setBusy(true);
         setError('');
-        organizeNote(text, prefs.aiProvider, prefs.aiModel).then((result) => {
+        setNeedModel(false);
+        organizeNote(text, picked.aiProvider, picked.aiModel).then((result) => {
           setBusy(false);
           if (!result || !result.ok) {
             const reason = (result && result.reason) || 'error';
@@ -3204,7 +3227,24 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
           { className: 'jp-note-actions' },
           h('button', { type: 'button', className: 'jp-note-btn', disabled: busy, onClick: run }, busy ? '整理中…' : '一键整理'),
         ),
-        error ? h('div', { className: 'jp-note-err' }, error) : null,
+        error
+          ? h(
+              'div',
+              { className: 'jp-note-err' },
+              h('span', null, error),
+              needModel && typeof onPickModel === 'function'
+                ? h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'jp-note-err-btn',
+                      onClick: () => onPickModel(),
+                    },
+                    '去选模型',
+                  )
+                : null,
+            )
+          : null,
         panelCollapsed ? null : h(
           'div',
           { className: 'jp-note-body', ref: bodyRef },
