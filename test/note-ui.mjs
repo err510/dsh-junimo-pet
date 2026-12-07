@@ -277,7 +277,11 @@ await flush();
 const itemMenu = document.querySelector('.jp-note-menu');
 check(Boolean(itemMenu), '右键待办出现编辑/删除菜单');
 const editBtn = itemMenu && [...itemMenu.querySelectorAll('button')].find((b) => b.textContent.trim() === '编辑');
-if (editBtn) await click(editBtn);
+if (editBtn) {
+  await pointer(editBtn, 'pointerdown', 420, 320);   /* 真机上 pointerdown 在 click 之前 */
+  check(Boolean(document.querySelector('.jp-note-menu')), '按在菜单上不会把菜单关掉');
+  await click(editBtn);
+}
 const editInput = document.querySelector('.jp-note-edit');
 check(Boolean(editInput), '点编辑进入输入状态');
 if (editInput) {
@@ -304,11 +308,26 @@ await act(async () => {
 await flush();
 const menu2 = document.querySelector('.jp-note-menu');
 const delBtn = menu2 && [...menu2.querySelectorAll('button')].find((b) => b.textContent.trim() === '删除');
-if (delBtn) await click(delBtn);
+if (delBtn) {
+  await pointer(delBtn, 'pointerdown', 420, 320);
+  await click(delBtn);
+}
 const countAfter = document.querySelectorAll('.jp-note-item').length;
 check(countAfter === countBefore - 1, '右键删除待办生效', countBefore + ' → ' + countAfter);
 const savedAfterDelete = JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}');
 check(savedAfterDelete.todos.length === countAfter, '删除结果已保存');
+
+/* 15.5 输入框高度可拖，且记住 */
+const grip = document.querySelector('.jp-note-grip');
+check(Boolean(grip), '输入框下方有高度把手');
+const beforeText = readLayout().text;
+await pointer(grip, 'pointerdown', 200, 200);
+await pointer(win, 'pointermove', 200, 250);
+await pointer(win, 'pointerup', 200, 250);
+const afterText = readLayout().text;
+check(afterText > beforeText, '拖把手改输入框高度并保存', beforeText + ' → ' + afterText);
+const taNow = document.querySelector('.jp-note-text');
+check(taNow && taNow.style.height === afterText + 'px', '输入框按保存的高度渲染', taNow && taNow.style.height);
 
 /* 16. 右键删除记事 */
 const noteLine = document.querySelector('.jp-note-line');
@@ -319,7 +338,10 @@ if (noteLine) {
   await flush();
   const menu3 = document.querySelector('.jp-note-menu');
   const del3 = menu3 && [...menu3.querySelectorAll('button')].find((b) => b.textContent.trim() === '删除');
-  if (del3) await click(del3);
+  if (del3) {
+    await pointer(del3, 'pointerdown', 420, 320);
+    await click(del3);
+  }
   check(!document.querySelector('.jp-note-line'), '右键删除记事生效');
 }
 

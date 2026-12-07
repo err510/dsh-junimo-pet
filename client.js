@@ -1190,7 +1190,11 @@ window.__ModuleLoader__.load({
 .jp-note-head:active{cursor:grabbing}
 .jp-note-name{font-weight:600;color:#5c3a18}
 .jp-note-x{border:0;background:none;font:inherit;color:#7a4a21;cursor:pointer;padding:0 3px;line-height:1}
-.jp-note-text{width:100%;box-sizing:border-box;flex:0 0 auto;height:84px;min-height:52px;resize:none;padding:5px 6px;border:2px solid #c9a668;background:#fffdf6;color:#3a2418;font:inherit;line-height:1.5}
+.jp-note-textwrap{position:relative;flex:0 0 auto}
+.jp-note-text{display:block;width:100%;box-sizing:border-box;height:84px;min-height:48px;resize:none;padding:5px 6px;border:2px solid #c9a668;background:#fffdf6;color:#3a2418;font:inherit;line-height:1.5}
+.jp-note-grip{position:absolute;left:0;right:0;bottom:-5px;height:10px;cursor:row-resize;touch-action:none}
+.jp-note-grip::after{content:'';position:absolute;left:50%;bottom:2px;width:22px;height:2px;margin-left:-11px;background:#c9a668;opacity:.5}
+.jp-note-grip:hover::after{opacity:1}
 .jp-note-text::placeholder{color:#a89878}
 .jp-note-actions{display:flex;gap:6px;flex:0 0 auto}
 .jp-note-btn{flex:1;padding:4px 6px;border:2px solid #7a4a21;background:#e8c98f;color:#3a2418;font:inherit;font-weight:600;cursor:pointer}
@@ -1205,8 +1209,9 @@ window.__ModuleLoader__.load({
 .jp-note-copy{flex:0 0 auto;padding:0 5px;border:1px solid #c9a668;background:#f6e6c4;color:#7a4a21;font:inherit;font-size:.85em;line-height:1.4;cursor:pointer}
 .jp-note-copy:hover{background:#efd9ab}
 .jp-note-list{overflow-y:auto;overscroll-behavior:contain;min-height:0;flex:1 1 auto;display:flex;flex-direction:column;gap:3px;padding:2px 0}
-.jp-note-split{flex:0 0 auto;height:9px;margin:2px 0;border-top:2px solid #c9a668;border-bottom:2px solid #c9a668;background:#f0dcb2;cursor:row-resize;display:flex;align-items:center;justify-content:center;touch-action:none;user-select:none;color:#a8926a;font-size:.7em;line-height:1}
-.jp-note-split:hover{background:#e8cf9c}
+.jp-note-split{position:relative;flex:0 0 auto;height:1px;margin:7px 0;background:#c9a668;cursor:row-resize;touch-action:none;user-select:none}
+.jp-note-split::after{content:'';position:absolute;left:0;right:0;top:-6px;bottom:-6px}
+.jp-note-split:hover{background:#a8874a}
 .jp-note-item{display:flex;align-items:flex-start;gap:5px}
 .jp-note-check{margin:3px 0 0;flex:0 0 auto}
 .jp-note-label{flex:1;word-break:break-word}
@@ -1221,14 +1226,14 @@ window.__ModuleLoader__.load({
 .jp-note-menu button:hover{background:#e8c98f}
 .jp-note-danger{color:#8a2f1c}
 .jp-note-handle{position:absolute;z-index:2;touch-action:none}
-.jp-note-handle-n{left:10px;right:10px;top:-3px;height:8px;cursor:ns-resize}
-.jp-note-handle-s{left:10px;right:10px;bottom:-3px;height:8px;cursor:ns-resize}
-.jp-note-handle-w{top:10px;bottom:10px;left:-3px;width:8px;cursor:ew-resize}
-.jp-note-handle-e{top:10px;bottom:10px;right:-3px;width:8px;cursor:ew-resize}
-.jp-note-handle-ne{top:-4px;right:-4px;width:14px;height:14px;cursor:nesw-resize}
-.jp-note-handle-nw{top:-4px;left:-4px;width:14px;height:14px;cursor:nwse-resize}
-.jp-note-handle-se{bottom:-4px;right:-4px;width:14px;height:14px;cursor:nwse-resize}
-.jp-note-handle-sw{bottom:-4px;left:-4px;width:14px;height:14px;cursor:nesw-resize}
+.jp-note-handle-n{left:12px;right:12px;top:0;height:6px;cursor:ns-resize}
+.jp-note-handle-s{left:12px;right:12px;bottom:0;height:6px;cursor:ns-resize}
+.jp-note-handle-w{top:12px;bottom:12px;left:0;width:6px;cursor:ew-resize}
+.jp-note-handle-e{top:12px;bottom:12px;right:0;width:6px;cursor:ew-resize}
+.jp-note-handle-ne{top:0;right:0;width:12px;height:12px;cursor:nesw-resize}
+.jp-note-handle-nw{top:0;left:0;width:12px;height:12px;cursor:nwse-resize}
+.jp-note-handle-se{bottom:0;right:0;width:12px;height:12px;cursor:nwse-resize}
+.jp-note-handle-sw{bottom:0;left:0;width:12px;height:12px;cursor:nesw-resize}
 .jp-picker{pointer-events:auto;z-index:8;line-height:1.4;font-family:'JunimoPixel',ui-monospace,SFMono-Regular,Menlo,"PingFang SC",monospace;font-weight:600;-webkit-font-smoothing:none;text-align:left;min-width:180px;max-width:min(320px,calc(100vw - 24px));max-height:min(240px,40vh);max-height:min(240px,40dvh);overflow-y:auto;overscroll-behavior:contain;box-sizing:border-box;margin:4px 0 2px;padding:4px;border:2px solid #c9a668;background:#fffdf6}
 .jp-picker-item{display:block;width:100%;text-align:left;padding:3px 6px;border:0;background:transparent;color:#3a2418;font:inherit;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
 .jp-picker-item:hover{background:#e8c98f}
@@ -2175,7 +2180,7 @@ window.__ModuleLoader__.load({
      * ------------------------------------------------------------------ */
     const NOTE_KEY = 'dsh-junimo-pet:note:v1';
 
-    const NOTE_DEFAULT = { x: null, y: null, w: 320, h: 470, split: 0.45 };
+    const NOTE_DEFAULT = { x: null, y: null, w: 320, h: 470, split: 0.45, text: 84 };
     const NOTE_MIN_W = 260;
     const NOTE_MIN_H = 280;
 
@@ -2209,6 +2214,7 @@ window.__ModuleLoader__.load({
               w: Math.max(NOTE_MIN_W, num(raw.w, NOTE_DEFAULT.w)),
               h: Math.max(NOTE_MIN_H, num(raw.h, NOTE_DEFAULT.h)),
               split: Math.min(0.8, Math.max(0.2, num(raw.split, NOTE_DEFAULT.split))),
+              text: Math.min(400, Math.max(48, num(raw.text, NOTE_DEFAULT.text))),
             };
           })(),
         };
@@ -2359,7 +2365,8 @@ window.__ModuleLoader__.load({
         const h = Math.min(Math.max(NOTE_MIN_H, next.h), Math.max(NOTE_MIN_H, vh - 8));
         const x = Math.min(Math.max(0, next.x), Math.max(0, vw - w));
         const y = Math.min(Math.max(0, next.y), Math.max(0, vh - h));
-        return { x, y, w, h, split: Math.min(0.8, Math.max(0.2, next.split)) };
+        const text = Math.min(Math.max(48, next.text == null ? NOTE_DEFAULT.text : next.text), Math.max(48, h - 220));
+        return { x, y, w, h, split: Math.min(0.8, Math.max(0.2, next.split)), text };
       };
 
       React.useEffect(() => {
@@ -2398,7 +2405,13 @@ window.__ModuleLoader__.load({
       /* any click outside the item menu closes it */
       React.useEffect(() => {
         if (!itemMenu) return;
-        const close = () => setItemMenu(null);
+        const close = (event) => {
+          const target = event && event.target;
+          /* 点在菜单里（编辑 / 删除）不能算“点外面”：
+             捕获阶段先关菜单会把按钮从 DOM 里摘掉，随后的 click 就落空了 */
+          if (target && target.closest && target.closest('.jp-note-menu')) return;
+          setItemMenu(null);
+        };
         window.addEventListener('pointerdown', close, true);
         return () => window.removeEventListener('pointerdown', close, true);
       }, [itemMenu]);
@@ -2461,6 +2474,19 @@ window.__ModuleLoader__.load({
               h = NOTE_MIN_H;
             }
             updateQuiet({ layout: clampLayout({ x, y, w, h, split: from.split }) });
+          },
+          () => saveNote(noteRef.current),
+        );
+      };
+
+      const startTextResize = (event) => {
+        const from = Object.assign({}, layout);
+        const base = from.text == null ? NOTE_DEFAULT.text : from.text;
+        beginPointer(
+          event,
+          (e, sx, sy) => {
+            const next = Math.min(Math.max(48, base + (e.clientY - sy)), Math.max(48, from.h - 220));
+            updateQuiet({ layout: clampLayout(Object.assign({}, from, { text: next })) });
           },
           () => saveNote(noteRef.current),
         );
@@ -2607,13 +2633,19 @@ window.__ModuleLoader__.load({
           h('span', { className: 'jp-note-name' }, '便签'),
           h('button', { type: 'button', className: 'jp-note-x', 'aria-label': '关闭', onClick: onClose }, '×'),
         ),
-        h('textarea', {
-          className: 'jp-note-text',
-          value: note.text,
-          spellCheck: false,
-          placeholder: '随手记：待办、想法、今天的事…写完点「一键整理」',
-          onChange: (e) => update({ text: e.target.value }),
-        }),
+        h(
+          'div',
+          { className: 'jp-note-textwrap' },
+          h('textarea', {
+            className: 'jp-note-text',
+            value: note.text,
+            spellCheck: false,
+            style: { height: (layout.text == null ? NOTE_DEFAULT.text : layout.text) + 'px' },
+            placeholder: '随手记：待办、想法、今天的事…写完点「一键整理」',
+            onChange: (e) => update({ text: e.target.value }),
+          }),
+          h('div', { className: 'jp-note-grip', onPointerDown: startTextResize, title: '拖动调整输入框高度' }),
+        ),
         h(
           'div',
           { className: 'jp-note-actions' },
@@ -2676,7 +2708,7 @@ window.__ModuleLoader__.load({
                 : h('div', { className: 'jp-note-empty' }, '暂无'),
             ),
           ),
-          h('div', { className: 'jp-note-split', onPointerDown: startSplit, title: '拖动调整两块的高度' }, h('span', null, '⋯')),
+          h('div', { className: 'jp-note-split', onPointerDown: startSplit, title: '拖动调整两块的高度' }),
           h(
             'div',
             { className: 'jp-note-sec jp-note-notes' },
