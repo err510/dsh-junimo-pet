@@ -2569,13 +2569,16 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         });
       };
 
-      const clampLayout = (next) => {
+      /* visibleH：面板此刻实际占的高度。折叠时它比 layout.h 小得多，
+         用 layout.h 去卡 y 会让折叠后的面板停在高处、拖不下去 */
+      const clampLayout = (next, visibleH) => {
         const vw = window.innerWidth || 1200;
         const vh = window.innerHeight || 800;
         const w = Math.min(Math.max(NOTE_MIN_W, next.w), Math.max(NOTE_MIN_W, vw - 8));
         const h = Math.min(Math.max(NOTE_MIN_H, next.h), Math.max(NOTE_MIN_H, vh - 8));
         const x = Math.min(Math.max(0, next.x), Math.max(0, vw - w));
-        const y = Math.min(Math.max(0, next.y), Math.max(0, vh - h));
+        const shown = visibleH == null || !isFinite(visibleH) ? h : Math.min(h, Math.max(40, visibleH));
+        const y = Math.min(Math.max(0, next.y), Math.max(0, vh - shown));
         const text = Math.min(Math.max(48, next.text == null ? NOTE_DEFAULT.text : next.text), Math.max(48, h - 220));
         const editArea = Math.min(Math.max(60, next.editArea == null ? NOTE_DEFAULT.editArea : next.editArea), Math.max(60, h - 180));
         return {
@@ -2656,6 +2659,17 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
       const anchored = () =>
         Object.assign({}, layout, { x: layout.x == null ? 12 : layout.x, y: layout.y == null ? 12 : layout.y });
 
+      const measurePanel = () => {
+        if (!panelRef.current || typeof panelRef.current.getBoundingClientRect !== 'function') return 0;
+        const box = panelRef.current.getBoundingClientRect();
+        return box && isFinite(box.height) ? Math.round(box.height) : 0;
+      };
+
+      const isShrunk = () => {
+        const c = (noteRef.current && noteRef.current.collapsed) || NOTE_COLLAPSED;
+        return c.panel === true || c.todos === true || c.notes === true;
+      };
+
       const measureSec = (el) => {
         if (!el || typeof el.getBoundingClientRect !== 'function') return 0;
         const box = el.getBoundingClientRect();
@@ -2672,10 +2686,15 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         if (current.todos !== true && measuredTodos > 0) frozenRef.current.todos = measuredTodos;
         if (current.notes !== true && measuredNotes > 0) frozenRef.current.notes = measuredNotes;
         applyCollapsedH(0);
+        const nextCollapsed = Object.assign({}, NOTE_COLLAPSED, current, { [key]: !current[key] });
+        const stillShrunk =
+          nextCollapsed.panel === true || nextCollapsed.todos === true || nextCollapsed.notes === true;
+        /* 每次折叠/展开都先回到“高度跟随内容”，拖过边框再交回手动 */
+        const nextLayout = Object.assign({}, layoutNow, { hAuto: true });
         update({
-          collapsed: Object.assign({}, NOTE_COLLAPSED, current, { [key]: !current[key] }),
-          /* 每次折叠/展开都先回到“高度跟随内容”，拖过边框再交回手动 */
-          layout: Object.assign({}, layoutNow, { hAuto: true }),
+          collapsed: nextCollapsed,
+          /* 全部展开时把面板拉回屏幕内——折叠态允许贴得比这更低 */
+          layout: stillShrunk ? nextLayout : clampLayout(nextLayout),
         });
       };
 
@@ -2683,6 +2702,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         if (event.button != null && event.button !== 0) return;
         if (event.target && event.target.closest && event.target.closest('button')) return;
         const from = anchored();
+        const visibleH = isShrunk() ? collapsedHRef.current || measurePanel() || from.h : from.h;
         let moved = false;
         beginPointer(
           event,
@@ -2691,7 +2711,12 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
               if (Math.abs(e.clientX - sx) <= 3 && Math.abs(e.clientY - sy) <= 3) return;
               moved = true;
             }
-            updateQuiet({ layout: clampLayout(Object.assign({}, from, { x: from.x + (e.clientX - sx), y: from.y + (e.clientY - sy) })) });
+            updateQuiet({
+              layout: clampLayout(
+                Object.assign({}, from, { x: from.x + (e.clientX - sx), y: from.y + (e.clientY - sy) }),
+                visibleH,
+              ),
+            });
           },
           () => {
             saveNote(noteRef.current);
@@ -2706,11 +2731,6 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         const collapsedNow = (noteRef.current && noteRef.current.collapsed) || NOTE_COLLAPSED;
         const shrunk = collapsedNow.panel === true || collapsedNow.todos === true || collapsedNow.notes === true;
         /* 折叠时面板是 auto 高度，先把当前真实高度量下来，拖动才有基准 */
-        const measurePanel = () => {
-          if (!panelRef.current || typeof panelRef.current.getBoundingClientRect !== 'function') return 0;
-          const box = panelRef.current.getBoundingClientRect();
-          return box && isFinite(box.height) ? Math.round(box.height) : 0;
-        };
         let baseH = from.h;
         if (shrunk) {
           /* 折叠态拖出来的高度只是临时值，绝不能覆盖展开时的 layout.h */

@@ -740,6 +740,33 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   check(todosNow.style.flexBasis === before.split * 100 + '%', '分栏比例恢复', todosNow.style.flexBasis);
 }
 
+/* 17.7 折叠后可以拖到屏幕底部，展开时再自动拉回屏内（回归 m07771） */
+{
+  const panel = document.querySelector('.jp-note');
+  const vh = win.innerHeight;
+  const before = readLayout();
+  panel.getBoundingClientRect = () => ({
+    height: panel.querySelector('.jp-note-body') ? before.h : 40,
+    width: 300, top: 0, left: 0, right: 300, bottom: 0, x: 0, y: 0,
+  });
+  const head = document.querySelector('.jp-note-head');
+  await pointer(head, 'pointerdown', 300, 300);
+  await pointer(win, 'pointerup', 300, 300);
+  check(!document.querySelector('.jp-note-body'), '整个面板收起');
+
+  await pointer(head, 'pointerdown', 300, 300);
+  await pointer(win, 'pointermove', 300, 2000);
+  await pointer(win, 'pointerup', 300, 2000);
+  const low = readLayout();
+  check(low.y === vh - 40, '折叠态按当前高度卡位置，能拖到屏幕底部', low.y + ' vs ' + (vh - 40));
+
+  await pointer(head, 'pointerdown', 300, 700);
+  await pointer(win, 'pointerup', 300, 700);
+  const after = readLayout();
+  check(Boolean(document.querySelector('.jp-note-body')), '再点一次展开整个面板');
+  check(after.y === vh - before.h, '展开时自动上移，不溢出屏幕', after.y + ' vs ' + (vh - before.h));
+}
+
 /* 18. 重挂载（≈重启）后 allDay 不丢 */
 {
   await act(async () => { root.unmount(); });
