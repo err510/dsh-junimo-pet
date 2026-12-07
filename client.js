@@ -2620,9 +2620,9 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         return () => window.removeEventListener('resize', onResize);
       }, [open]);
 
-      /* 兜底：按真实渲染出来的盒子再校一次位置。
-         展开、窗口变小、缩放之类任何原因让面板探出视口，都往上推回来 */
-      React.useEffect(() => {
+      /* 兜底：按真实渲染出来的盒子把顶端摆到锚点算出的位置。
+         useLayoutEffect 在绘制前修正，看不到跳动 */
+      React.useLayoutEffect(() => {
         if (!open) return;
         const c = (note && note.collapsed) || NOTE_COLLAPSED;
         const el = panelRef.current;
@@ -2636,13 +2636,14 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
           return;
         }
         const current = note.layout || NOTE_DEFAULT;
+        const measured = Math.min(Math.round(box.height), vh - 8);
         const patch = {};
         if (box.height > vh - 8) patch.h = Math.max(NOTE_MIN_H, vh - 8);
-        const want = placeTop(Math.min(box.height, vh - 8), current);
+        const want = placeTop(measured, current);
         if (Math.abs(want - Math.round(box.top)) > 1) patch.y = want;
         if (!Object.keys(patch).length) return;
         if (patch.y === current.y && patch.h === current.h) return;
-        updateQuiet({ layout: clampLayout(Object.assign({}, current, patch)) });
+        updateQuiet({ layout: clampLayout(Object.assign({}, current, patch), measured) });
       }, [open, vhTick, note && note.collapsed, note && note.layout && note.layout.y, note && note.layout && note.layout.h]);
 
       React.useEffect(() => {
@@ -2721,6 +2722,8 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         const c = (noteRef.current && noteRef.current.collapsed) || NOTE_COLLAPSED;
         return c.panel === true || c.todos === true || c.notes === true;
       };
+      /* 只剩标题栏（整块收起）。收起某个区域不算——那种情况面板还是完整的一块 */
+      const isBarOnly = () => (((noteRef.current && noteRef.current.collapsed) || NOTE_COLLAPSED).panel === true);
 
       const measureSec = (el) => {
         if (!el || typeof el.getBoundingClientRect !== 'function') return 0;
@@ -2746,15 +2749,16 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         /* 展开后如果面板会以固定高度出现，就按那个高度把位置拉回屏内；
            只有“高度完全跟随内容”时才不用管（那时面板自己就是内容高度） */
         const willBeFixed = !stillShrunk || nextLayout.hAuto === false;
-        if (stillShrunk) {
-          /* 收起时面板顶端就是锚点，两者保持一致，免得下次拖动从旧值开始 */
-          const anchor = barTopOf(layoutNow);
-          nextLayout.y = anchor;
-          nextLayout.barY = anchor;
-        } else {
-          /* 展开：能从锚点往下长就往下长，放不下就往上长（底边不动） */
-          nextLayout.y = placeTop(nextLayout.h, nextLayout);
-        }
+        /* 新高度已知就立刻摆好：放得下顶端不动，放不下底边不动（所以往上展开时折叠是往下收）。
+           自动高度交给渲染后的兜底（useLayoutEffect，绘制前就位） */
+        const knownH = stillShrunk
+          ? collapsedHRef.current > 0
+            ? collapsedHRef.current
+            : nextCollapsed.panel === true
+              ? barHeight()
+              : null
+          : nextLayout.h;
+        if (knownH != null) nextLayout.y = placeTop(knownH, layoutNow);
         update({
           collapsed: nextCollapsed,
           layout: willBeFixed ? clampLayout(nextLayout, stillShrunk ? barHeight() : undefined) : nextLayout,
@@ -2765,7 +2769,9 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         if (event.button != null && event.button !== 0) return;
         if (event.target && event.target.closest && event.target.closest('button')) return;
         const from = anchored();
-        const visibleH = isShrunk() ? collapsedHRef.current || measurePanel() || from.h : from.h;
+        /* 可见高度必须是「现在真的有多高」，不是 layout.h：
+           折叠过区域之后 layout.h 还是展开时的高度，拿它算边界会把面板卡住 */
+        const visibleH = measurePanel() || collapsedHRef.current || from.h;
         let moved = false;
         beginPointer(
           event,
@@ -2778,14 +2784,15 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
             const barH = barHeight();
             const dx = e.clientX - sx;
             const dy = e.clientY - sy;
-            if (isShrunk()) {
+            if (isBarOnly()) {
               const barY = Math.max(0, Math.min(barTopOf(from) + dy, Math.max(0, vh - barH)));
               updateQuiet({
                 layout: clampLayout(Object.assign({}, from, { x: from.x + dx, y: barY, barY }), barH),
               });
             } else {
-              const top = Math.max(0, Math.min(from.y + dy, Math.max(0, vh - from.h)));
-              const barY = top + from.h <= vh ? top : Math.max(0, Math.min(top + from.h - barH, vh - barH));
+              const top = Math.max(0, Math.min(from.y + dy, Math.max(0, vh - visibleH)));
+              /* 面板底边贴到屏幕底 = 锚点放到底部（收起时标题栏落在底边），否则锚点跟着顶端 */
+              const barY = top + visibleH < vh ? top : Math.max(0, Math.min(top + visibleH - barH, vh - barH));
               updateQuiet({ layout: clampLayout(Object.assign({}, from, { x: from.x + dx, y: top, barY })) });
             }
           },
