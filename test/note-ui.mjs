@@ -317,7 +317,7 @@ const afterSplit = readLayout().split;
 check(afterSplit > beforeSplit + 0.1, '拖动分隔条改变占比并保存', beforeSplit + ' → ' + afterSplit);
 
 /* 14. 右键编辑待办 */
-const firstItem = document.querySelector('.jp-note-item');
+const firstItem = [...document.querySelectorAll('.jp-note-item')].find((n) => (n.textContent || '').includes('下午四点开会'));
 await act(async () => {
   firstItem.dispatchEvent(new win.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 400, clientY: 300 }));
 });
@@ -358,6 +358,39 @@ if (editInput) {
   const edited = saved.todos.find((t) => t.text === '改过的待办');
   const editedAt = edited && edited.due ? new Date(edited.due) : null;
   check(Boolean(editedAt) && editedAt.getFullYear() === 2027 && editedAt.getMonth() === 2 && editedAt.getDate() === 4 && editedAt.getHours() === 9 && editedAt.getMinutes() === 30, '编辑后的日期时间已保存', edited && edited.due);
+}
+
+/* 14.2 全天用勾选框，不再靠 00:00 猜 */
+{
+  const wholeRow = [...document.querySelectorAll('.jp-note-item')].find((n) => (n.textContent || '').includes('买猫粮'));
+  if (wholeRow) {
+    await act(async () => {
+      wholeRow.dispatchEvent(new win.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 400, clientY: 300 }));
+    });
+    await flush();
+    const menuW = document.querySelector('.jp-note-menu');
+    const editW = menuW && [...menuW.querySelectorAll('button')].find((b) => b.textContent.trim() === '编辑');
+    if (editW) await click(editW);
+    const timeBox = document.querySelector('.jp-note-edit-time');
+    const allDayBox = document.querySelector('.jp-note-allday-box');
+    check(Boolean(allDayBox) && allDayBox.checked === true, '全天的待办打开编辑时勾着“全天”');
+    check(timeBox && timeBox.type === 'date', '勾着全天时只选日期', timeBox && timeBox.type);
+    if (allDayBox && timeBox) {
+      await act(async () => {
+        allDayBox.dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+      });
+      await flush();
+      const afterBox = document.querySelector('.jp-note-edit-time');
+      check(afterBox && afterBox.type === 'datetime-local', '取消全天就变成日期+时间', afterBox && afterBox.type);
+      const saved = JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}');
+      check(saved.todos.some((t) => t.text === '买猫粮' && t.allDay === true), '全天标记写进了存储');
+      const esc = document.querySelector('.jp-note-edit');
+      if (esc) {
+        await act(async () => { esc.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+        await flush();
+      }
+    }
+  }
 }
 
 /* 14.5 倒计时和事项、时间在同一行，且等宽 */
@@ -518,6 +551,28 @@ if (notesDel) {
 }
 check(document.querySelectorAll('.jp-note-line').length === 0, '右键删除记事清空整块');
 check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').notes || []).length === 0, '记事清空已保存');
+
+/* 18. 重挂载（≈重启）后 allDay 不丢 */
+{
+  await act(async () => { root.unmount(); });
+  const root2 = ReactDOMClient.createRoot(document.getElementById('app'));
+  await act(async () => { root2.render(React.createElement(registered[0].Component)); });
+  await flush(150);
+  const pet = document.querySelector('.jp-pet');
+  if (pet) {
+    await act(async () => {
+      pet.dispatchEvent(new win.MouseEvent('contextmenu', { bubbles: true, clientX: 400, clientY: 300 }));
+    });
+    await flush();
+    const btn = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === '便签');
+    if (btn) await click(btn);
+    await flush(150);
+    const chips = [...document.querySelectorAll('.jp-note-count')].map((n) => n.textContent.trim());
+    check(chips.some((t) => /天|全天/.test(t)), '重新加载后全天待办仍是按天算', JSON.stringify(chips));
+    const stored = JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}');
+    check((stored.todos || []).some((t) => t.allDay === true), '存储里保留了 allDay');
+  }
+}
 
 const failed = results.filter((r) => !r.ok);
 console.log('\n' + (failed.length ? 'FAILED ' + failed.length + ' / ' + results.length : 'ALL PASS  ' + results.length + ' 项'));

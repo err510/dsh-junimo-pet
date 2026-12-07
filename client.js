@@ -1229,12 +1229,15 @@ window.__ModuleLoader__.load({
 .jp-note-empty{color:#8a7a5a}
 .jp-note-editing{display:flex;align-items:center;gap:4px;flex:1;min-width:0}
 .jp-note-edit{flex:1;min-width:0;padding:0 4px;border:1px solid #c9a668;background:#fffdf6;color:#3a2418;font:inherit;line-height:1.4}
-.jp-note-edit-time{flex:0 0 auto;width:11.5em;padding:0 2px;border:1px solid #c9a668;background:#fffdf6;color:#3a2418;font:inherit;font-size:.8em;line-height:1.4}
-.jp-note-editing-block{display:flex;flex-direction:column;gap:4px;width:100%}
-.jp-note-editwrap{display:flex;flex-direction:column;width:100%}
+.jp-note-edit-time{flex:0 0 auto;width:10.2em;padding:0 2px;border:1px solid #c9a668;background:#fffdf6;color:#3a2418;font:inherit;font-size:.8em;line-height:1.4}
+.jp-note-list-editing{display:flex;flex-direction:column;overflow:hidden}
+.jp-note-editing-block{display:flex;flex-direction:column;gap:4px;width:100%;flex:1 1 auto;min-height:0}
+.jp-note-allday{flex:0 0 auto;display:inline-flex;align-items:center;gap:2px;font-size:.82em;color:#7a6444;white-space:nowrap;cursor:pointer}
+.jp-note-allday-box{margin:0;flex:0 0 auto}
+.jp-note-editwrap{display:flex;flex-direction:column;width:100%;flex:1 1 auto;min-height:0}
 .jp-note-editwrap .jp-note-grip{position:static;left:auto;right:auto;bottom:auto;height:9px;margin-top:2px;border-top:1px dashed #d8bf8f}
-.jp-note-edit-area{width:100%;box-sizing:border-box;min-height:60px;resize:none;padding:4px;border:1px solid #c9a668;background:#fffdf6;color:#3a2418;font:inherit;line-height:1.5}
-.jp-note-editing-actions{display:flex;gap:4px;justify-content:flex-end}
+.jp-note-edit-area{width:100%;box-sizing:border-box;min-height:48px;flex:1 1 auto;resize:none;padding:4px;border:1px solid #c9a668;background:#fffdf6;color:#3a2418;font:inherit;line-height:1.5}
+.jp-note-editing-actions{flex:0 0 auto;display:flex;gap:4px;justify-content:flex-end}
 .jp-note-mini{flex:0 0 auto;padding:1px 8px;font-size:.85em}
 .jp-note-menu{position:fixed;z-index:10;display:flex;flex-direction:column;min-width:84px;padding:3px;background:#fdf3d8;border:2px solid #7a4a21;box-shadow:2px 2px 0 rgba(24,34,14,.25)}
 .jp-note-menu button{border:0;background:none;padding:3px 8px;text-align:left;font:inherit;color:#3a2418;cursor:pointer}
@@ -2221,6 +2224,7 @@ window.__ModuleLoader__.load({
                   id: typeof item.id === 'string' ? item.id : 't' + index,
                   text: item.text,
                   due: typeof item.due === 'string' ? item.due : null,
+                  allDay: item.allDay === true,
                   done: item.done === true,
                 }))
             : [],
@@ -2459,6 +2463,11 @@ window.__ModuleLoader__.load({
     function fromLocalInput(value) {
       const text = String(value == null ? '' : value).trim();
       if (!text) return null;
+      const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+      if (dateOnly) {
+        const local = new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]), 0, 0, 0, 0);
+        return isNaN(local.getTime()) ? null : local.toISOString();
+      }
       const at = Date.parse(text);
       if (!isFinite(at)) return null;
       return new Date(at).toISOString();
@@ -2474,6 +2483,7 @@ window.__ModuleLoader__.load({
       const [draft, setDraft] = React.useState('');
       const [draftDue, setDraftDue] = React.useState('');
       const [dueTip, setDueTip] = React.useState(null);
+      const [draftAllDay, setDraftAllDay] = React.useState(false);
       const [itemMenu, setItemMenu] = React.useState(null);
       const [copied, setCopied] = React.useState('');
       const [confirming, setConfirming] = React.useState('');
@@ -2728,11 +2738,14 @@ window.__ModuleLoader__.load({
         if (kind === 'todo') {
           const row = note.todos.find((item) => item.id === id) || {};
           setDraft(String(row.text == null ? '' : row.text));
-          setDraftDue(row.allDay ? toLocalInput(row.due).slice(0, 10) + 'T00:00' : toLocalInput(row.due));
+          const whole = row.allDay === true;
+          setDraftAllDay(whole);
+          setDraftDue(whole ? toLocalInput(row.due).slice(0, 10) : toLocalInput(row.due));
         } else {
           /* 记事是一整块，编辑的是全部内容 */
           setDraft(note.notes.join('\n'));
           setDraftDue('');
+          setDraftAllDay(false);
         }
         setEditing({ kind, id });
         setItemMenu(null);
@@ -2742,6 +2755,7 @@ window.__ModuleLoader__.load({
         setEditing(null);
         setDraft('');
         setDraftDue('');
+        setDraftAllDay(false);
       };
 
       const commitEdit = () => {
@@ -2753,10 +2767,10 @@ window.__ModuleLoader__.load({
             return;
           }
           const due = fromLocalInput(draftDue);
-          const at = due ? new Date(due) : null;
-          const allDay = Boolean(at) && at.getHours() === 0 && at.getMinutes() === 0;
           update({
-            todos: note.todos.map((item) => (item.id === editing.id ? Object.assign({}, item, { text, due, allDay }) : item)),
+            todos: note.todos.map((item) =>
+              item.id === editing.id ? Object.assign({}, item, { text, due, allDay: Boolean(due) && draftAllDay }) : item,
+            ),
           });
         } else {
           const lines = draft
@@ -2811,12 +2825,32 @@ window.__ModuleLoader__.load({
             onChange: (e) => setDraft(e.target.value),
           }),
           h('input', {
-            type: 'datetime-local',
+            type: draftAllDay ? 'date' : 'datetime-local',
             className: 'jp-note-edit-time',
             value: draftDue,
             onChange: (e) => setDraftDue(e.target.value),
             title: '留空表示没有具体时间',
           }),
+          h(
+            'label',
+            { className: 'jp-note-allday', title: '勾上就是“这一天”，不落到具体几点' },
+            h('input', {
+              type: 'checkbox',
+              className: 'jp-note-allday-box',
+              checked: draftAllDay,
+              onChange: (e) => {
+                const next = e.target.checked;
+                setDraftAllDay(next);
+                setDraftDue((value) => {
+                  const text = String(value == null ? '' : value);
+                  if (!text) return text;
+                  if (next) return text.slice(0, 10);
+                  return text.length > 10 ? text : text + 'T00:00';
+                });
+              },
+            }),
+            '全天',
+          ),
         );
 
       /* 记事编辑：整块内容一起改，一行一条 */
@@ -3011,7 +3045,7 @@ window.__ModuleLoader__.load({
             h(
               'div',
               {
-                className: 'jp-note-list',
+                className: 'jp-note-list' + (editing && editing.kind === 'notes' ? ' jp-note-list-editing' : ''),
                 onContextMenu: (e) => openMenu('notes', null, e),
               },
               editing && editing.kind === 'notes'
