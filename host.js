@@ -87,10 +87,10 @@ function toolsOfBlocks(content) {
     if (block.type !== 'tool-call' && block.type !== 'tool_use') continue;
     const name = block.name || block.toolName || 'tool';
     const input = block.input || block.arguments || {};
-    const target =
-      input.file_path || input.path || input.pattern || input.query || input.command || input.url || input.name || '';
-    const args = typeof target === 'string' ? target : '';
-    out.push({ name: String(name), args: clip(args.replace(/\s+/g, ' '), 60) });
+    /* 只留文件名，不留路径；命令、查询词、URL 一律不带出去 */
+    const rawPath = typeof input.file_path === 'string' ? input.file_path : typeof input.path === 'string' ? input.path : '';
+    const base = rawPath ? rawPath.split(/[\\/]/).filter(Boolean).pop() || '' : '';
+    out.push({ name: String(name), args: clip(base.replace(/\s+/g, ' '), 40) });
   }
   return out;
 }
@@ -104,6 +104,39 @@ function textOfBlocks(content) {
     if (block.type === 'text' && typeof block.text === 'string') parts.push(block.text);
   }
   return parts.join('\n');
+}
+
+/* 明显是凭据的东西不该离开这台机器。这里只做保守的高置信匹配：
+   宁可漏掉一些，也不要误伤正常文本。 */
+const SECRET_PATTERNS = [
+  /* 常见平台的 token 前缀 */
+  /\b(sk|pk|rk)-[A-Za-z0-9_-]{16,}/g,
+  /\bgh[pousr]_[A-Za-z0-9]{20,}/g,
+  /\bgithub_pat_[A-Za-z0-9_]{20,}/g,
+  /\bxox[baprs]-[A-Za-z0-9-]{10,}/g,
+  /\bAKIA[0-9A-Z]{16}\b/g,
+  /\bAIza[0-9A-Za-z_-]{35}\b/g,
+  /* Authorization: Bearer xxx */
+  /\b[Bb]earer\s+[A-Za-z0-9._-]{16,}/g,
+  /* key=value 形式的凭据 */
+  /\b(api[_-]?key|secret|token|password|passwd|pwd|access[_-]?key)\b\s*[:=]\s*["']?[^\s"',;]{8,}/gi,
+  /* PEM 私钥块 */
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
+];
+
+function redactSecrets(text) {
+  let out = String(text || '');
+  /* 本机绝对路径只留最后两级：/Users/xxx/a/b/c.ts → …/b/c.ts */
+  out = out.replace(/\/(?:Users|home)\/[^\s/]+((?:\/[^\s/:]+){1,2})/g, '…$1');
+  out = out.replace(/\/Volumes\/[^\s/]+((?:\/[^\s/:]+){1,2})/g, '…$1');
+  for (const pattern of SECRET_PATTERNS) {
+    out = out.replace(pattern, (match) => {
+      /* 保留键名，只抹掉值：key=*** 比 *** 更有信息量 */
+      const head = match.match(/^[^:=]*[:=]/);
+      return head ? head[0] + '***' : '***';
+    });
+  }
+  return out;
 }
 
 function clip(text, max) {
@@ -135,7 +168,10 @@ function ledgerOf(tools) {
   if (!Array.isArray(tools) || !tools.length) return '';
   return tools
     .slice(0, LEDGER_MAX)
-    .map((tool) => (tool.args ? tool.name + ' ' + tool.args : tool.name))
+    .map((tool) => {
+      const label = tool.args ? tool.name + ' ' + tool.args : tool.name;
+      return redactSecrets(label);
+    })
     .join(', ');
 }
 
@@ -147,7 +183,7 @@ function excerptOf(turns) {
   for (let i = turns.length - 1; i >= 0 && picked.length < MAX_TURNS; i -= 1) {
     const turn = turns[i];
     const ledger = ledgerOf(turn.tools);
-    const prose = clip(turn.text.replace(/\s+/g, ' '), TURN_MAX_CHARS);
+    const prose = clip(redactSecrets(turn.text.replace(/\s+/g, ' ')), TURN_MAX_CHARS);
     const line = (turn.role === 'assistant' ? '助手: ' : '用户: ') + prose + (ledger ? '\n  [动作] ' + ledger : '');
     if (picked.length > 0 && total + line.length > EXCERPT_MAX_CHARS) break;
     if (line.length > EXCERPT_MAX_CHARS) {
@@ -456,6 +492,8 @@ export function createJunimoHost(ctx, config) {
       system: SYSTEM_PROMPT,
       prompt,
       maxTokens: 220,
+      /* 本地小模型（llama.cpp 之类）首 token 可能要几十秒，30 秒不够 */
+      timeoutMs: 120_000,
     });
     const parsed = parseSummary(raw);
     if (!parsed) return { ok: false, reason: 'unparsed', line: '', points: [] };

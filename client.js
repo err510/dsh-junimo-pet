@@ -1177,12 +1177,14 @@ window.__ModuleLoader__.load({
 @keyframes jp-blink{0%,93%,100%{transform:scaleY(1)}96%{transform:scaleY(.1)}}
 .jp-bubble-svg{position:absolute;left:50%;bottom:calc(100% + 3px);transform:translateX(-50%);transform-origin:50% 100%;pointer-events:none;filter:drop-shadow(2px 2px 0 rgba(24,34,14,.25));animation:jp-pop .26s steps(2,end)}
 @keyframes jp-pop{0%{transform:translateX(-50%) scale(.5);opacity:0}100%{transform:translateX(-50%) scale(1);opacity:1}}
-.jp-menu{font-family:'JunimoPixel',ui-monospace,SFMono-Regular,Menlo,"PingFang SC",monospace;-webkit-font-smoothing:none;position:absolute;left:50%;bottom:calc(100% + 14px);transform:translateX(-50%);min-width:150px;padding:6px;background:#fffdf2;border:2px solid #2c4416;box-shadow:3px 3px 0 rgba(24,34,14,.3);font-weight:600;font-size:12px;line-height:1.4;z-index:7;pointer-events:auto;text-align:left}
+.jp-menu{font-family:'JunimoPixel',ui-monospace,SFMono-Regular,Menlo,"PingFang SC",monospace;-webkit-font-smoothing:none;position:absolute;left:50%;bottom:calc(100% + 14px);transform:translateX(-50%);min-width:150px;max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px);overflow-y:auto;overscroll-behavior:contain;padding:6px;box-sizing:border-box;background:#fffdf2;border:2px solid #2c4416;box-shadow:3px 3px 0 rgba(24,34,14,.3);font-weight:600;font-size:12px;line-height:1.4;z-index:7;pointer-events:auto;text-align:left}
 .jp-menu button{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:5px 7px;border:0;background:none;color:#22301a;font:inherit;text-align:left;cursor:pointer}
 .jp-menu button:hover,.jp-menu button:focus-visible{background:#dff0c4;outline:none}
 .jp-menu .jp-menu-value{color:#5c7040;font-weight:500}
-.jp-picker{max-height:220px;overflow-y:auto;margin:4px 0 2px;padding:4px;border:2px solid #c9a668;background:#fffdf6}
-.jp-picker-item{display:block;width:100%;text-align:left;padding:3px 6px;border:0;background:transparent;color:#3a2418;font:inherit;cursor:pointer}
+.jp-recap-status{margin:2px 7px 4px;padding:3px 5px;background:#f3f0e2;border-left:3px solid #8a9a6a;color:#4a5338;font-weight:500;line-height:1.35;word-break:break-all}
+.jp-recap-error{margin:2px 7px 4px;padding:3px 5px;background:#ffe9e3;border-left:3px solid #d4553b;color:#8a2f1c;font-weight:500;line-height:1.35;word-break:break-all}
+.jp-picker{pointer-events:auto;z-index:8;line-height:1.4;font-family:'JunimoPixel',ui-monospace,SFMono-Regular,Menlo,"PingFang SC",monospace;font-weight:600;-webkit-font-smoothing:none;text-align:left;min-width:180px;max-width:min(320px,calc(100vw - 24px));max-height:min(240px,40vh);max-height:min(240px,40dvh);overflow-y:auto;overscroll-behavior:contain;box-sizing:border-box;margin:4px 0 2px;padding:4px;border:2px solid #c9a668;background:#fffdf6}
+.jp-picker-item{display:block;width:100%;text-align:left;padding:3px 6px;border:0;background:transparent;color:#3a2418;font:inherit;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
 .jp-picker-item:hover{background:#e8c98f}
 .jp-picker-active{background:#d9e8b8}
 .jp-picker-note{padding:4px 6px;color:#7a6a4a}
@@ -1321,7 +1323,16 @@ window.__ModuleLoader__.load({
     function postSummary(sessionId, title, provider, model) {
       if (typeof fetch !== 'function') return Promise.resolve(null);
       const controller = typeof AbortController === 'function' ? new AbortController() : null;
-      const timer = controller ? window.setTimeout(() => controller.abort(), 30000) : null;
+      /* 本地小模型首 token 可能要几十秒，和宿主那边保持一致 */
+      /* 比宿主多留 30 秒：宿主的 120 秒超时会带着原因回来，
+         客户端先超时的话就拿不到那句话了 */
+      let aborted = false;
+      const timer = controller
+        ? window.setTimeout(() => {
+            aborted = true;
+            controller.abort();
+          }, 150000)
+        : null;
       let request;
       try {
         request = fetch(HOST_API + '/summary', {
@@ -1344,11 +1355,15 @@ window.__ModuleLoader__.load({
           if (timer) window.clearTimeout(timer);
           return data || null;
         })
-        .catch(() => {
+        .catch((error) => {
           if (timer) window.clearTimeout(timer);
-          return null;
+          /* 把"为什么没结果"带回去，别让界面一直停在等待中 */
+          return { ok: false, reason: aborted ? 'timeout' : 'network', message: String((error && error.message) || 'request failed'), line: '', points: [] };
         });
     }
+
+    /* 组件挂载时注册，失败原因才能显示到界面上 */
+    let onRecapError = null;
 
     function askSummary(sessionId, title, provider, model) {
       const variants = idVariants(sessionId);
@@ -1362,7 +1377,11 @@ window.__ModuleLoader__.load({
           if (data.reason === 'no-transcript') return attempt(index + 1);
           /* the reason reaches the console only: the pet never talks about
              errors, it just stays quiet */
-          if (data && data.message) console.warn('[junimo-pet] recap failed:', data.reason, data.message);
+          console.warn('[junimo-pet] recap failed:', data.reason, data.message);
+          /* 静默失败太坑人：原因交给组件，菜单里会显示一行 */
+          if (typeof onRecapError === 'function') {
+            onRecapError({ at: Date.now(), reason: String(data.reason || 'error'), message: String(data.message || '') });
+          }
           return null;
         });
       };
@@ -1669,8 +1688,18 @@ window.__ModuleLoader__.load({
 
         const rootRef = React.useRef(null);
         const menuRef = React.useRef(null);
+        const pickerRef = React.useRef(null);
         const dlgRef = React.useRef(null);
         const [menuPos, setMenuPos] = React.useState(null);
+        const [pickerPos, setPickerPos] = React.useState(null);
+
+        /* 把摘要失败的原因接进 store，菜单里能看到 */
+        React.useEffect(() => {
+          onRecapError = (info) => store.set({ recapError: info });
+          return () => {
+            onRecapError = null;
+          };
+        }, []);
 
         /* the catalogue is only fetched the first time the picker is opened */
         React.useEffect(() => {
@@ -1690,6 +1719,24 @@ window.__ModuleLoader__.load({
         const [dlgOpen, setDlgOpen] = React.useState(false);
         const [hover, setHover] = React.useState(false);
         const [tick, setTick] = React.useState(0);
+
+        /* 一句话说清播报卡在哪一步，省得靠猜 */
+        const recapStatus = () => {
+          const hm = (ms) => {
+            const d = new Date(ms);
+            return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+          };
+          if (state.recapError) {
+            const e = state.recapError;
+            const when = e.at ? hm(e.at) + ' ' : '';
+            return when + '上次失败 · ' + e.reason + (e.message ? ' · ' + String(e.message).slice(0, 50) : '');
+          }
+          if (state.traceAskAt) {
+            const sec = Math.max(0, Math.round((Date.now() - state.traceAskAt) / 1000));
+            return hm(state.traceAskAt) + ' 请求已发出，已等 ' + sec + ' 秒…';
+          }
+          return '';
+        };
 
         const dlg = state.dialog;
         const dlgKey = dlg && dlg.at ? dlg.at : 0;
@@ -1712,6 +1759,14 @@ window.__ModuleLoader__.load({
           const timer = window.setTimeout(() => setTick((n) => n + 1), wait);
           return () => window.clearTimeout(timer);
         }, [dlgKey, pinnedUntil, dismissed]);
+
+        /* 等待摘要时每秒刷新一次，状态行里的秒数才会动 */
+        React.useEffect(() => {
+          if (!menuOpen) return;
+          if (!state.traceAskAt || state.traceOkAt || state.recapError) return;
+          const timer = window.setInterval(() => setTick((n) => n + 1), 1000);
+          return () => window.clearInterval(timer);
+        }, [menuOpen, state.traceAskAt, state.traceOkAt, state.recapError]);
 
         /* the pin decides whether the card is on screen by itself; the cross
            only ends the pin, so after dismissing a hover brings it back and a
@@ -1749,7 +1804,45 @@ window.__ModuleLoader__.load({
           if (typeof menu.getBoundingClientRect !== 'function') return;
           const box = menu.getBoundingClientRect();
           setMenuPos(placeNear(root.getBoundingClientRect(), box.width || 190, box.height || 300, ['up', 'down', 'right', 'left']));
+          /* 打开模型列表后菜单会变长：尺寸一变就重新贴边，不然会溢出屏幕 */
+          if (typeof ResizeObserver !== 'function') return;
+          const ro = new ResizeObserver(() => {
+            const r2 = rootRef.current;
+            const m2 = menuRef.current;
+            if (!r2 || !m2 || typeof m2.getBoundingClientRect !== 'function') return;
+            const b2 = m2.getBoundingClientRect();
+            if (!b2.width || !b2.height) return;
+            setMenuPos(placeNear(r2.getBoundingClientRect(), b2.width, b2.height, ['up', 'down', 'right', 'left']));
+          });
+          ro.observe(menu);
+          return () => ro.disconnect();
         }, [menuOpen]);
+
+        /* 模型列表是菜单旁边的独立浮层：菜单自己永远不变高，
+           所以打开列表不可能把菜单撑出屏幕 */
+        React.useEffect(() => {
+          if (!pickerOpen || !menuOpen) {
+            setPickerPos(null);
+            return;
+          }
+          const place = () => {
+            const menu = menuRef.current;
+            const panel = pickerRef.current;
+            if (!menu || !panel) return;
+            if (typeof menu.getBoundingClientRect !== 'function') return;
+            if (typeof panel.getBoundingClientRect !== 'function') return;
+            const mb = menu.getBoundingClientRect();
+            const pb = panel.getBoundingClientRect();
+            if (!pb.width || !pb.height) return;
+            setPickerPos(placeNear(mb, pb.width, pb.height, ['left', 'right', 'up', 'down'], 10));
+          };
+          place();
+          if (typeof ResizeObserver !== 'function') return;
+          const ro = new ResizeObserver(place);
+          if (pickerRef.current) ro.observe(pickerRef.current);
+          if (menuRef.current) ro.observe(menuRef.current);
+          return () => ro.disconnect();
+        }, [pickerOpen, menuOpen, models.length, modelsLoading]);
 
         /* the recap card defaults to below the pet */
         React.useEffect(() => {
@@ -1919,36 +2012,8 @@ window.__ModuleLoader__.load({
                   h('span', null, copy.talk),
                   h('span', { className: 'jp-menu-value' }, prefs.talk ? copy.on : copy.off),
                 ),
-                pickerOpen
-                  ? h(
-                      'div',
-                      {
-                        className: 'jp-picker',
-                        'data-junimo-picker': '',
-                      },
-                      modelsLoading
-                        ? h('div', { className: 'jp-picker-note' }, copy.loading)
-                        : models.length
-                          ? models.map((item, index) =>
-                              h(
-                                'button',
-                                {
-                                  key: index,
-                                  type: 'button',
-                                  className:
-                                    'jp-picker-item' +
-                                    (item.provider === prefs.aiProvider && item.model === prefs.aiModel ? ' jp-picker-active' : ''),
-                                  onClick: () => {
-                                    patchPrefs({ aiProvider: item.provider, aiModel: item.model, talk: true });
-                                    setPickerOpen(false);
-                                    setMenuOpen(false);
-                                  },
-                                },
-                                modelLabel(item),
-                              ),
-                            )
-                          : h('div', { className: 'jp-picker-note' }, copy.noModels),
-                    )
+                prefs.talk && recapStatus()
+                  ? h('div', { className: 'jp-recap-status' }, recapStatus())
                   : null,
                 h(
                   'button',
@@ -1980,6 +2045,44 @@ window.__ModuleLoader__.load({
                   h('span', null, copy.size),
                   h('span', { className: 'jp-menu-value' }, size + 'px'),
                 ),
+              )
+            : null,
+          pickerOpen && menuOpen
+            ? h(
+                'div',
+                {
+                  className: 'jp-picker',
+                  ref: pickerRef,
+                  'data-junimo-picker': '',
+                  style: Object.assign(
+                    { fontSize: Math.max(11, Math.round(size * 0.13)) + 'px' },
+                    pickerPos
+                      ? { position: 'fixed', left: pickerPos.left + 'px', top: pickerPos.top + 'px' }
+                      : { position: 'fixed', left: '8px', top: '8px', visibility: 'hidden' },
+                  ),
+                },
+                  modelsLoading
+                    ? h('div', { className: 'jp-picker-note' }, copy.loading)
+                    : models.length
+                      ? models.map((item, index) =>
+                      h(
+                        'button',
+                        {
+                          key: index,
+                          type: 'button',
+                          className:
+                            'jp-picker-item' +
+                            (item.provider === prefs.aiProvider && item.model === prefs.aiModel ? ' jp-picker-active' : ''),
+                          onClick: () => {
+                            patchPrefs({ aiProvider: item.provider, aiModel: item.model, talk: true });
+                            setPickerOpen(false);
+                            setMenuOpen(false);
+                          },
+                        },
+                        modelLabel(item),
+                      ),
+                        )
+                      : h('div', { className: 'jp-picker-note' }, copy.noModels),
               )
             : null,
           h(
@@ -2091,7 +2194,9 @@ window.__ModuleLoader__.load({
               const asked = payload && payload.id;
               const askedAt = Date.now();
               const route = store.get().prefs;
+              store.set({ traceAskAt: Date.now(), traceAskId: String(asked || ''), recapError: null });
               askSummary(asked, payload && payload.title, route.aiProvider, route.aiModel).then((recap) => {
+                if (recap) store.set({ traceOkAt: Date.now(), traceAskAt: 0 });
                 /* a newer turn wins: never show a stale recap */
                 if (!recap || askedAt < lastRecapAt) return;
                 lastRecapAt = askedAt;
