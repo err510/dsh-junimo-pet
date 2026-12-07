@@ -84,7 +84,14 @@ const NOTE = '下午四点开会\n检查数据有没有脱敏\n开发新功能\n
     notes: ['界面有点丑，需要改', '今天下雨了，睡得很好', '冻干喂多了，猫有点挑食'],
   });
   const { captured } = makeCtx(reply);
-  const data = await post(captured.handler, { text: NOTE, provider: 'fake', model: 'fake-model', now: '2026-12-08T09:00:00+08:00' });
+  const data = await post(captured.handler, {
+    text: NOTE,
+    provider: 'fake',
+    model: 'fake-model',
+    now: '2026-12-08T03:38:00+08:00',
+    local: '2026-12-08 03:38 周二 (UTC+08:00)',
+    tomorrow: '2026-12-09 03:38 周三 (UTC+08:00)',
+  });
   check(data.ok === true, '返回 ok');
   check(data.todos.length === 4, '4 条待办', String(data.todos.length));
   check(data.todos[0].due === '2026-12-08T08:00:00.000Z', 'due 归一成 ISO（16:00+08:00）', data.todos[0].due);
@@ -93,8 +100,23 @@ const NOTE = '下午四点开会\n检查数据有没有脱敏\n开发新功能\n
   check(captured.prompts[0].purpose === 'junimo-pet', '调用带上 purpose');
   check(captured.prompts[0].provider === 'fake' && captured.prompts[0].model === 'fake-model', '用请求里指定的模型');
   const sent = captured.prompts[0].messages[0].content[0].text;
-  check(sent.includes('2026-12-08T09:00:00+08:00'), '把当前时间给了模型');
+  check(sent.includes('2026-12-08 03:38 周二 (UTC+08:00)'), '把本地时间（不是 UTC）给了模型', sent.split('\n')[0]);
+  check(sent.includes('今天：2026-12-08'), '明确告诉模型今天几号');
+  check(sent.includes('明天：2026-12-09'), '明确告诉模型明天几号');
+  const rules = captured.prompts[0].system || '';
+  check(rules.includes('不要带 Z'), '要求 due 不带 UTC 标记');
+  check(rules.includes('如果今天的这个时刻已经过去，就用明天'), '规定了过去时刻的语义');
+  check(rules.includes('所有日期都以它为准'), '要求以本地时间为准');
   check(sent.includes('买猫粮'), '便签原文给了模型');
+}
+
+/* 1.5 客户端没给本地时间时，host 自己按本地时区补上 */
+{
+  const { captured } = makeCtx('{"todos":[{"text":"x","due":null}],"notes":[]}');
+  await post(captured.handler, { text: 'x', provider: 'fake', model: 'fake-model', now: '2026-12-08T03:38:00+08:00' });
+  const sent = captured.prompts[0].messages[0].content[0].text;
+  check(/当前本地时间：\d{4}-\d{2}-\d{2} \d{2}:\d{2} \S+ \(UTC[+-]\d{2}:\d{2}\)/.test(sent), 'host 能自己兜底格式化本地时间', sent.split('\n')[0]);
+  check(!sent.includes('T03:38:00+08:00'), '提示词里不出现裸 ISO');
 }
 
 /* 2. 模型用代码块包住 JSON */
@@ -155,6 +177,79 @@ const NOTE = '下午四点开会\n检查数据有没有脱敏\n开发新功能\n
   const { captured } = makeCtx('{}', { throwOnStream: true });
   const data = await post(captured.handler, { text: '开会', provider: 'fake', model: 'fake-model' });
   check(data.ok === false && data.reason === 'error' && /boom/.test(data.message || ''), '模型异常要带回原因', JSON.stringify(data));
+}
+
+/* 9.5 本地凌晨时模型把“今天”算成 UTC 的昨天，要补回一天 */
+{
+  const reply = JSON.stringify({ todos: [{ text: '下午四点开会', due: '2026-12-07T16:00:00' }], notes: [] });
+  const { captured } = makeCtx(reply);
+  const data = await post(captured.handler, {
+    text: '下午四点开会',
+    provider: 'fake',
+    model: 'fake-model',
+    now: '2026-12-08T03:38:00+08:00',
+    local: '2026-12-08 03:38 周二 (UTC+08:00)',
+  });
+  const due = new Date(data.todos[0].due);
+  check(due.getDate() === 8 && due.getHours() === 16, 'UTC 日期滑移被纠正成今天 16:00', data.todos[0].due);
+}
+
+/* 9.6 模型写对了就不动 */
+{
+  const reply = JSON.stringify({ todos: [{ text: '下午四点开会', due: '2026-12-08T16:00:00' }], notes: [] });
+  const { captured } = makeCtx(reply);
+  const data = await post(captured.handler, {
+    text: '下午四点开会',
+    provider: 'fake',
+    model: 'fake-model',
+    now: '2026-12-08T03:38:00+08:00',
+    local: '2026-12-08 03:38 周二 (UTC+08:00)',
+  });
+  const due = new Date(data.todos[0].due);
+  check(due.getDate() === 8 && due.getHours() === 16, '写对的日期不被改动', data.todos[0].due);
+}
+
+/* 9.7 写成 Z 的同一个滑移也要补回来 */
+{
+  const reply = JSON.stringify({ todos: [{ text: '开会', due: '2026-12-07T08:00:00Z' }], notes: [] });
+  const { captured } = makeCtx(reply);
+  const data = await post(captured.handler, {
+    text: '下午四点开会',
+    provider: 'fake',
+    model: 'fake-model',
+    now: '2026-12-08T03:38:00+08:00',
+    local: '2026-12-08 03:38 周二 (UTC+08:00)',
+  });
+  check(data.todos[0].due === '2026-12-08T08:00:00.000Z', 'Z 格式的日期滑移也能补回来', data.todos[0].due);
+}
+
+/* 9.8 原文说了“昨天”，过去的日期就不动 */
+{
+  const reply = JSON.stringify({ todos: [{ text: '开会', due: '2026-12-07T08:00:00Z' }], notes: [] });
+  const { captured } = makeCtx(reply);
+  const data = await post(captured.handler, {
+    text: '昨天下午四点开会',
+    provider: 'fake',
+    model: 'fake-model',
+    now: '2026-12-08T03:38:00+08:00',
+    local: '2026-12-08 03:38 周二 (UTC+08:00)',
+  });
+  check(data.todos[0].due === '2026-12-07T08:00:00.000Z', '提到“昨天”时不擅自改日期', data.todos[0].due);
+}
+
+/* 9.9 未来的日期本来就对，不动 */
+{
+  const reply = JSON.stringify({ todos: [{ text: '开会', due: '2026-12-09T16:00:00' }], notes: [] });
+  const { captured } = makeCtx(reply);
+  const data = await post(captured.handler, {
+    text: '明天下午四点开会',
+    provider: 'fake',
+    model: 'fake-model',
+    now: '2026-12-08T03:38:00+08:00',
+    local: '2026-12-08 03:38 周二 (UTC+08:00)',
+  });
+  const due = new Date(data.todos[0].due);
+  check(due.getDate() === 9 && due.getHours() === 16, '未来日期保持原样', data.todos[0].due);
 }
 
 /* 10. 条目过多要截断 */

@@ -459,9 +459,56 @@ const ORGANIZE_PROMPT = [
   '- notes：不需要动手、但值得记住的内容，整理成简明的句子，最多 3 条，每条不超过 30 个汉字。',
   '- 不要编造原文没有的信息，不要输出任何解释或客套话。',
   '- 只输出 JSON：{"todos":[{"text":"...","due":"2026-01-01T09:00:00"}],"notes":["..."]}',
+  '',
+  '关于时间，务必遵守：',
+  '- 下面给出的“当前时间”就是用户的本地时间，所有日期都以它为准，不要换算成 UTC。',
+  '- due 一律写本地时间，不要带 Z、不要带时区偏移，形如 2026-01-01T16:00:00。',
+  '- “下午四点”“四点”指今天的 16:00；如果今天的这个时刻已经过去，就用明天。',
+  '- “明天”“后天”“周三”“下周一”按下面给出的日期换算。',
+  '- 只有原文明确写了“昨天”或更早的日期，才使用过去的日期。',
 ].join('\n');
 
-function parseOrganized(raw) {
+function localStampOf(date) {
+  const d = date instanceof Date && !isNaN(date.getTime()) ? date : new Date();
+  const pad = (n) => (n < 10 ? '0' + n : String(n));
+  const week = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getDay()];
+  const offset = -d.getTimezoneOffset();
+  const sign = offset >= 0 ? '+' : '-';
+  const oh = pad(Math.floor(Math.abs(offset) / 60));
+  const om = pad(Math.abs(offset) % 60);
+  return (
+    d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) +
+    ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) +
+    ' ' + week + ' (UTC' + sign + oh + ':' + om + ')'
+  );
+}
+
+/* 模型偶尔会把“今天”算成 UTC 的今天（本地凌晨时，UTC 还停在昨天），
+   于是“下午四点开会”被写成昨天的 16:00——一个已经过去的待办。
+   只在这个很窄的窗口里把日期补回一天，并且原文提到“昨天/前天”时不动。 */
+const PAST_HINTS = ['昨天', '前天', '上周', '上月', '去年'];
+
+function fixDue(raw, nowMs, noteText) {
+  const text = String(raw == null ? '' : raw).trim();
+  if (!text || text === 'null') return null;
+  const at = Date.parse(text);
+  if (!isFinite(at)) return null;
+
+  const pad = (n) => (n < 10 ? '0' + n : String(n));
+  const dayOf = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  const now = new Date(typeof nowMs === 'number' && isFinite(nowMs) ? nowMs : Date.now());
+  const written = dayOf(new Date(at));
+  const utcDay = now.toISOString().slice(0, 10);
+  const localDay = dayOf(now);
+  const saysPast = PAST_HINTS.some((word) => String(noteText || '').indexOf(word) >= 0);
+
+  if (!saysPast && at < now.getTime() && written === utcDay && utcDay !== localDay) {
+    return new Date(at + 86_400_000).toISOString();
+  }
+  return new Date(at).toISOString();
+}
+
+function parseOrganized(raw, nowMs, noteText) {
   const text = String(raw || '').trim();
   if (!text) return null;
   const fenced = text.replace(/^```(?:json)?\s*/i, '').replace(/```$/, '').trim();
@@ -481,12 +528,7 @@ function parseOrganized(raw) {
       if (!item || typeof item !== 'object') return null;
       const text = typeof item.text === 'string' ? item.text.trim() : '';
       if (!text) return null;
-      const dueRaw = item.due == null ? '' : String(item.due).trim();
-      let due = null;
-      if (dueRaw && dueRaw !== 'null') {
-        const at = Date.parse(dueRaw);
-        if (isFinite(at)) due = new Date(at).toISOString();
-      }
+      const due = fixDue(item.due, nowMs, noteText);
       return { text: clip(text, 60), due };
     })
     .filter(Boolean)
@@ -555,16 +597,29 @@ export function createJunimoHost(ctx, config) {
   };
 
   /* one model call: free-form text in, todos + notes out */
-  const organize = async (route, text, nowIso) => {
+  const organize = async (route, text, when) => {
+    const stamp = when || {};
+    const nowIso = typeof stamp.nowIso === 'string' && stamp.nowIso ? stamp.nowIso : new Date().toISOString();
+    const local = typeof stamp.local === 'string' && stamp.local ? stamp.local : localStampOf(new Date(nowIso));
+    const tomorrow = typeof stamp.tomorrow === 'string' && stamp.tomorrow ? stamp.tomorrow : localStampOf(new Date(Date.parse(nowIso) + 86_400_000));
     const raw = await complete(ctx, {
       provider: route && route.provider,
       model: route && route.model,
       system: ORGANIZE_PROMPT,
-      prompt: ['当前时间：' + nowIso, '便签内容：', text, '', '请按要求输出 JSON。'].join('\n'),
+      prompt: [
+        '当前本地时间：' + local,
+        '今天：' + local.slice(0, 10),
+        '明天：' + tomorrow.slice(0, 10),
+        '',
+        '便签内容：',
+        text,
+        '',
+        '请按要求输出 JSON。',
+      ].join('\n'),
       maxTokens: 700,
       timeoutMs: 120_000,
     });
-    const parsed = parseOrganized(raw);
+    const parsed = parseOrganized(raw, Date.parse(nowIso), text);
     if (!parsed) return { ok: false, reason: 'unparsed', todos: [], notes: [] };
     return { ok: true, todos: parsed.todos, notes: parsed.notes };
   };
@@ -605,9 +660,12 @@ export function createJunimoHost(ctx, config) {
         const provider = typeof body.provider === 'string' ? body.provider : '';
         const model = typeof body.model === 'string' ? body.model : '';
         if (!provider || !model) return sendJson(res, 200, { ok: false, reason: 'no-model', todos: [], notes: [] });
-        const nowIso = typeof body.now === 'string' && body.now ? body.now : new Date().toISOString();
         try {
-          const result = await organize({ provider, model }, clip(text, 4000), nowIso);
+          const result = await organize({ provider, model }, clip(text, 4000), {
+            nowIso: typeof body.now === 'string' ? body.now : '',
+            local: typeof body.local === 'string' ? body.local : '',
+            tomorrow: typeof body.tomorrow === 'string' ? body.tomorrow : '',
+          });
           return sendJson(res, 200, result);
         } catch (error) {
           return sendJson(res, 200, { ok: false, reason: 'error', message: String((error && error.message) || error), todos: [], notes: [] });

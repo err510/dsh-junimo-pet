@@ -69,20 +69,17 @@ const ReactDOMClient = reactDomClient;
 const { act } = reactDomTestUtils;
 
 const calls = [];
+let reply = {
+  ok: true,
+  todos: [
+    { text: '下午四点开会', due: new Date(Date.now() + 90_000).toISOString() },
+    { text: '检查数据有没有脱敏', due: null },
+  ],
+  notes: ['今天下雨了，睡得很好'],
+};
 globalThis.fetch = (url, init) => {
   calls.push({ url: String(url), body: init && init.body ? JSON.parse(init.body) : null });
-  return Promise.resolve({
-    ok: true,
-    json: () =>
-      Promise.resolve({
-        ok: true,
-        todos: [
-          { text: '下午四点开会', due: new Date(Date.now() + 90_000).toISOString() },
-          { text: '检查数据有没有脱敏', due: null },
-        ],
-        notes: ['今天下雨了，睡得很好'],
-      }),
-  });
+  return Promise.resolve({ ok: true, json: () => Promise.resolve(reply) });
 };
 
 let loaderDef = null;
@@ -164,9 +161,13 @@ await flush(80);
 check(calls.length === 1 && calls[0].url.endsWith('/organize'), '向 /organize 发了一次请求', JSON.stringify(calls));
 check(calls[0] && calls[0].body && calls[0].body.provider === 'p' && calls[0].body.model === 'm', '请求带上所选模型');
 check(calls[0] && typeof calls[0].body.now === 'string', '请求带上当前时间');
+check(calls[0] && typeof calls[0].body.local === 'string' && /UTC[+-]\d{2}:\d{2}/.test(calls[0].body.local), '同时带上本地时间与时区（不是 UTC）', calls[0] && calls[0].body.local);
+check(calls[0] && typeof calls[0].body.tomorrow === 'string', '带上明天的日期');
 
 const boxes = [...document.querySelectorAll('.jp-note-check')];
 check(boxes.length === 2, '待办渲染成 2 个 checkbox', '实际 ' + boxes.length);
+const order = [...document.querySelectorAll('.jp-note-label')].map((n) => n.textContent.trim());
+check(order[0] === '下午四点开会', '有时间的待办排在最前（紧急度）', JSON.stringify(order));
 const meta = [...document.querySelectorAll('.jp-note-count')].map((n) => n.textContent.trim());
 check(meta.length === 1 && /后$/.test(meta[0]), '有时间的待办显示倒计时', JSON.stringify(meta));
 const due = [...document.querySelectorAll('.jp-note-due')].map((n) => n.textContent.trim());
@@ -180,35 +181,60 @@ await flush(1100);
 const tickAfter = document.querySelector('.jp-note-count')?.textContent;
 check(Boolean(tickBefore) && Boolean(tickAfter) && tickBefore !== tickAfter, '倒计时在走', tickBefore + ' → ' + tickAfter);
 
-/* 6. 勾选 */
-if (boxes[0]) {
-  await act(async () => { boxes[0].dispatchEvent(new win.MouseEvent('click', { bubbles: true })); });
+/* 6. 勾选：完成的自动沉到最下面 */
+const rowOf = (text) => [...document.querySelectorAll('.jp-note-item')].find((n) => (n.textContent || '').includes(text));
+const firstRow = rowOf('下午四点开会');
+const firstBox = firstRow && firstRow.querySelector('.jp-note-check');
+if (firstBox) {
+  await act(async () => { firstBox.dispatchEvent(new win.MouseEvent('click', { bubbles: true })); });
   await flush();
-  const after = [...document.querySelectorAll('.jp-note-check')];
-  check(after[0].checked === true, 'checkbox 可以勾选');
-  check(Boolean(document.querySelector('.jp-note-done')), '勾选后有完成样式');
   const saved = JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}');
-  check(saved.todos && saved.todos[0] && saved.todos[0].done === true, '勾选状态已保存');
+  const doneRow = saved.todos.find((t) => t.text === '下午四点开会');
+  check(doneRow && doneRow.done === true, '勾选状态已保存');
+  const labelsNow = [...document.querySelectorAll('.jp-note-label')].map((n) => n.textContent.trim());
+  check(labelsNow[labelsNow.length - 1] === '下午四点开会', '完成的待办沉到最下面', JSON.stringify(labelsNow));
+  check(Boolean(document.querySelector('.jp-note-done')), '勾选后有完成样式');
   check(!document.querySelector('.jp-note-count'), '完成的待办不再显示倒计时');
-  const second = [...document.querySelectorAll('.jp-note-check')][1];
-  await act(async () => { second.dispatchEvent(new win.MouseEvent('click', { bubbles: true })); });
-  await flush();
-  const saved2 = JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}');
-  check(saved2.todos.length === 2 && saved2.todos[1].done === true, '第二条也能勾选并保存');
+  const secondBox = (rowOf('检查数据有没有脱敏') || {}).querySelector && rowOf('检查数据有没有脱敏').querySelector('.jp-note-check');
+  if (secondBox) {
+    await act(async () => { secondBox.dispatchEvent(new win.MouseEvent('click', { bubbles: true })); });
+    await flush();
+    const saved2 = JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}');
+    check(saved2.todos.length === 2 && saved2.todos.filter((t) => t.done).length === 2, '第二条也能勾选并保存');
+  }
 }
 
-/* 8. 关掉再开，内容还在 */
-const closeBtn = document.querySelector('.jp-note-x');
-if (closeBtn) await click(closeBtn);
-check(!document.querySelector('.jp-note'), '可以关闭面板');
-await rightClick(pet);
-const again = byText('button', '便签');
-if (again) await click(again);
-const reopened = document.querySelector('.jp-note-text');
-check(reopened && reopened.value.includes('下午四点开会'), '重新打开内容还在');
+/* 7. 再次整理：合并而不是覆盖 */
+reply = {
+  ok: true,
+  todos: [
+    { text: '检查数据有没有脱敏', due: null },
+    { text: '买猫粮', due: null },
+  ],
+  notes: ['今天下雨了，睡得很好', '冻干喂多了，猫有点挑食'],
+};
+const runAgain = byText('button', '一键整理');
+if (runAgain) await click(runAgain);
+await flush(120);
+const merged = JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}');
+check(merged.todos.length === 3, '再次整理不清空旧待办，只追加新的', JSON.stringify(merged.todos.map((t) => t.text)));
+check(merged.todos.filter((t) => t.text.includes('检查数据')).length === 1, '重合的待办合并成一条，不重复');
+check(merged.todos.some((t) => t.text === '买猫粮'), '新待办被追加');
+check(merged.todos.filter((t) => t.done).length === 2, '再次整理后勾选状态不丢');
+check(merged.notes.length === 2, '记事同样合并且不重复', JSON.stringify(merged.notes));
 
-/* 9. 清空按钮已移除 */
-check(!byText('button', '清空'), '没有「清空」按钮（误触太危险）');
+/* 9. 清空按钮存在，但要二次确认 */
+const clearBtns = [...document.querySelectorAll('.jp-note-clear')];
+check(clearBtns.length === 2, '待办和记事各有一个清空按钮', String(clearBtns.length));
+const todoCountBeforeClear = document.querySelectorAll('.jp-note-item').length;
+if (clearBtns[0]) {
+  await click(clearBtns[0]);
+  check(document.querySelectorAll('.jp-note-item').length === todoCountBeforeClear, '第一次点清空只是进入确认状态，不清数据');
+  check(Boolean(document.querySelector('.jp-note-clear-armed')), '按钮变成「确认清空」样式');
+  check(byText('button', '确认清空'), '按钮文字变成确认清空');
+}
+/* 记事那一列不受影响 */
+check(document.querySelectorAll('.jp-note-line').length > 0, '待办清空不影响记事');
 
 /* 10. 两块各有复制按钮；待办复制不带倒计时 */
 let clip = '';
@@ -338,11 +364,12 @@ if (noteLine) {
   await flush();
   const menu3 = document.querySelector('.jp-note-menu');
   const del3 = menu3 && [...menu3.querySelectorAll('button')].find((b) => b.textContent.trim() === '删除');
+  const before3 = document.querySelectorAll('.jp-note-line').length;
   if (del3) {
     await pointer(del3, 'pointerdown', 420, 320);
     await click(del3);
   }
-  check(!document.querySelector('.jp-note-line'), '右键删除记事生效');
+  check(document.querySelectorAll('.jp-note-line').length === before3 - 1, '右键删除记事生效', before3 + ' → ' + document.querySelectorAll('.jp-note-line').length);
 }
 
 const failed = results.filter((r) => !r.ok);

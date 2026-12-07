@@ -1206,6 +1206,11 @@ window.__ModuleLoader__.load({
 .jp-note-todos{flex-grow:0;flex-shrink:0}
 .jp-note-notes{flex:1 1 auto}
 .jp-note-title{display:flex;align-items:center;justify-content:space-between;gap:6px;flex:0 0 auto;font-weight:600;color:#7a4a21;border-bottom:1px dashed #c9a668;padding-bottom:2px}
+.jp-note-tools{display:flex;align-items:center;gap:4px;flex:0 0 auto}
+.jp-note-clear{flex:0 0 auto;padding:0 5px;border:1px solid #c9a668;background:transparent;color:#9a6a4a;font:inherit;font-size:.85em;line-height:1.4;cursor:pointer}
+.jp-note-clear:hover{background:#f3dcc4;color:#8a2f1c}
+.jp-note-clear-armed{background:#d4553b;border-color:#a83a24;color:#fff6f2;font-weight:600}
+.jp-note-clear-armed:hover{background:#c0452d;color:#fff6f2}
 .jp-note-copy{flex:0 0 auto;padding:0 5px;border:1px solid #c9a668;background:#f6e6c4;color:#7a4a21;font:inherit;font-size:.85em;line-height:1.4;cursor:pointer}
 .jp-note-copy:hover{background:#efd9ab}
 .jp-note-list{overflow-y:auto;overscroll-behavior:contain;min-height:0;flex:1 1 auto;display:flex;flex-direction:column;gap:3px;padding:2px 0}
@@ -2231,6 +2236,81 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /* 模型只认得“本地时间”，UTC 的 ISO 会让它把今天算成昨天 */
+    function localStamp(date) {
+      const d = date || new Date();
+      const pad = (n) => (n < 10 ? '0' + n : String(n));
+      const week = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getDay()];
+      const offset = -d.getTimezoneOffset();
+      const sign = offset >= 0 ? '+' : '-';
+      const oh = pad(Math.floor(Math.abs(offset) / 60));
+      const om = pad(Math.abs(offset) % 60);
+      return (
+        d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) +
+        ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) +
+        ' ' + week + ' (UTC' + sign + oh + ':' + om + ')'
+      );
+    }
+
+    function normalizeItem(text) {
+      return String(text == null ? '' : text)
+        .toLowerCase()
+        .replace(/[\s\u3000，。、,.!?！？:：;；"'“”‘’()（）\[\]【】\-—~·…]/g, '');
+    }
+
+    /* 同一件事的两种写法：一模一样，或者一句包着另一句（如加了“记得”） */
+    function sameItem(a, b) {
+      const x = normalizeItem(a);
+      const y = normalizeItem(b);
+      if (!x || !y) return false;
+      if (x === y) return true;
+      const short = x.length <= y.length ? x : y;
+      const long = x.length <= y.length ? y : x;
+      return long.indexOf(short) >= 0 && short.length >= Math.max(2, Math.ceil(long.length * 0.6));
+    }
+
+    /* 再次整理时：重合的更新，新的追加，已有的勾选状态不丢 */
+    function mergeTodos(existing, incoming, stamp) {
+      const out = existing.map((item) => Object.assign({}, item));
+      incoming.forEach((item, index) => {
+        const text = String((item && item.text) || '').trim();
+        if (!text) return;
+        const due = (item && item.due) || null;
+        const hit = out.findIndex((row) => sameItem(row.text, text));
+        if (hit >= 0) {
+          out[hit] = Object.assign({}, out[hit], { text, due: due || out[hit].due });
+          return;
+        }
+        out.push({ id: 't' + stamp + '-' + index + '-' + Math.random().toString(36).slice(2, 6), text, due, done: false });
+      });
+      return out;
+    }
+
+    function mergeNotes(existing, incoming) {
+      const out = existing.slice();
+      incoming.forEach((line) => {
+        const text = String(line || '').trim();
+        if (!text) return;
+        if (out.some((row) => sameItem(row, text))) return;
+        out.push(text);
+      });
+      return out;
+    }
+
+    /* 紧急的在前、没时间的居中、做完的沉底 */
+    function sortTodos(rows) {
+      return rows
+        .map((row, index) => ({ row, index }))
+        .sort((a, b) => {
+          if (a.row.done !== b.row.done) return a.row.done ? 1 : -1;
+          const ad = a.row.due ? Date.parse(a.row.due) : Number.POSITIVE_INFINITY;
+          const bd = b.row.due ? Date.parse(b.row.due) : Number.POSITIVE_INFINITY;
+          if (ad !== bd) return ad - bd;
+          return a.index - b.index;
+        })
+        .map((entry) => entry.row);
+    }
+
     function organizeNote(text, provider, model) {
       if (typeof fetch !== 'function') return Promise.resolve({ ok: false, reason: 'no-fetch', todos: [], notes: [] });
       const controller = typeof AbortController === 'function' ? new AbortController() : null;
@@ -2246,7 +2326,14 @@ window.__ModuleLoader__.load({
         request = fetch(HOST_API + '/organize', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ text, provider, model, now: new Date().toISOString() }),
+          body: JSON.stringify({
+            text,
+            provider,
+            model,
+            now: new Date().toISOString(),
+            local: localStamp(),
+            tomorrow: localStamp(new Date(Date.now() + 86400000)),
+          }),
           signal: controller ? controller.signal : undefined,
         });
       } catch (error) {
@@ -2333,6 +2420,8 @@ window.__ModuleLoader__.load({
       const [draft, setDraft] = React.useState('');
       const [itemMenu, setItemMenu] = React.useState(null);
       const [copied, setCopied] = React.useState('');
+      const [confirming, setConfirming] = React.useState('');
+      const confirmTimer = React.useRef(0);
       const panelRef = React.useRef(null);
       const bodyRef = React.useRef(null);
       const noteRef = React.useRef(note);
@@ -2531,16 +2620,25 @@ window.__ModuleLoader__.load({
           }
           const stamp = Date.now();
           update({
-            todos: (result.todos || []).map((item, index) => ({
-              id: 't' + stamp + '-' + index,
-              text: item.text,
-              due: item.due || null,
-              done: false,
-            })),
-            notes: result.notes || [],
+            todos: mergeTodos(note.todos, result.todos || [], stamp),
+            notes: mergeNotes(note.notes, result.notes || []),
             updatedAt: stamp,
           });
         });
+      };
+
+      /* 清空是危险操作：第一下只是把按钮变成“确认清空”，4 秒内再点才真的清 */
+      const askClear = (which) => {
+        if (confirming === which) {
+          window.clearTimeout(confirmTimer.current);
+          setConfirming('');
+          if (which === 'todos') update({ todos: [] });
+          else update({ notes: [] });
+          return;
+        }
+        setConfirming(which);
+        window.clearTimeout(confirmTimer.current);
+        confirmTimer.current = window.setTimeout(() => setConfirming(''), 4000);
       };
 
       const flash = (which) => {
@@ -2549,7 +2647,9 @@ window.__ModuleLoader__.load({
       };
 
       const todosText = () =>
-        note.todos.map((item) => (item.done ? '☑ ' : '☐ ') + item.text + (item.due ? ' · ' + dueText(item.due) : '')).join('\n');
+        sortTodos(note.todos)
+          .map((item) => (item.done ? '☑ ' : '☐ ') + item.text + (item.due ? ' · ' + dueText(item.due) : ''))
+          .join('\n');
 
       const copyTodos = () => copyText(todosText()).then((ok) => ok && flash('todos'));
       const copyNotes = () => copyText(note.notes.join('\n')).then((ok) => ok && flash('notes'));
@@ -2588,6 +2688,8 @@ window.__ModuleLoader__.load({
       };
 
       if (!open) return null;
+
+      const visibleTodos = sortTodos(Array.isArray(note.todos) ? note.todos : []);
 
       const style = {
         position: 'fixed',
@@ -2663,16 +2765,30 @@ window.__ModuleLoader__.load({
               { className: 'jp-note-title' },
               h('span', null, '待办'),
               h(
-                'button',
-                { type: 'button', className: 'jp-note-copy', onClick: copyTodos, title: '复制待办（不含倒计时）' },
-                copied === 'todos' ? '已复制' : '复制',
+                'span',
+                { className: 'jp-note-tools' },
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'jp-note-clear' + (confirming === 'todos' ? ' jp-note-clear-armed' : ''),
+                    onClick: () => askClear('todos'),
+                    title: '清空全部待办',
+                  },
+                  confirming === 'todos' ? '确认清空' : '清空',
+                ),
+                h(
+                  'button',
+                  { type: 'button', className: 'jp-note-copy', onClick: copyTodos, title: '复制待办（不含倒计时）' },
+                  copied === 'todos' ? '已复制' : '复制',
+                ),
               ),
             ),
             h(
               'div',
               { className: 'jp-note-list' },
-              note.todos.length
-                ? note.todos.map((item) =>
+              visibleTodos.length
+                ? visibleTodos.map((item) =>
                     h(
                       'div',
                       {
@@ -2717,9 +2833,23 @@ window.__ModuleLoader__.load({
               { className: 'jp-note-title' },
               h('span', null, '记事'),
               h(
-                'button',
-                { type: 'button', className: 'jp-note-copy', onClick: copyNotes },
-                copied === 'notes' ? '已复制' : '复制',
+                'span',
+                { className: 'jp-note-tools' },
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'jp-note-clear' + (confirming === 'notes' ? ' jp-note-clear-armed' : ''),
+                    onClick: () => askClear('notes'),
+                    title: '清空全部记事',
+                  },
+                  confirming === 'notes' ? '确认清空' : '清空',
+                ),
+                h(
+                  'button',
+                  { type: 'button', className: 'jp-note-copy', onClick: copyNotes },
+                  copied === 'notes' ? '已复制' : '复制',
+                ),
               ),
             ),
             h(
