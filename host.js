@@ -446,6 +446,60 @@ function parseSummary(raw) {
   return firstLine ? { line: clip(firstLine, 120), points: [] } : null;
 }
 
+/* ------------------------------------------------------------------ *
+ * organise a free-form note into todos + notes
+ * ------------------------------------------------------------------ */
+const ORGANIZE_PROMPT = [
+  '你是整理助手。用户随手记下一些碎片内容，你把它整理成结构化的结果。',
+  '规则：',
+  '- todos：只放需要动手做的事。每条一句话，动词开头，不超过 24 个汉字。',
+  '- due：原文里有明确时间（几点、明天、周三、12月8日、下周一…）就换算成绝对时间，',
+  '  格式 "YYYY-MM-DDTHH:mm:ss"；只说了日期没说时刻，用当天 09:00；完全没提时间就填 null。',
+  '- 同一件事不要拆成两条，也不要把一句寒暄变成待办。',
+  '- notes：不需要动手、但值得记住的内容，整理成简明的句子，最多 3 条，每条不超过 30 个汉字。',
+  '- 不要编造原文没有的信息，不要输出任何解释或客套话。',
+  '- 只输出 JSON：{"todos":[{"text":"...","due":"2026-01-01T09:00:00"}],"notes":["..."]}',
+].join('\n');
+
+function parseOrganized(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return null;
+  const fenced = text.replace(/^```(?:json)?\s*/i, '').replace(/```$/, '').trim();
+  const start = fenced.indexOf('{');
+  const end = fenced.lastIndexOf('}');
+  if (start < 0 || end <= start) return null;
+  let parsed = null;
+  try {
+    parsed = JSON.parse(fenced.slice(start, end + 1));
+  } catch (error) {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object') return null;
+  const todos = (Array.isArray(parsed.todos) ? parsed.todos : [])
+    .map((item) => {
+      if (typeof item === 'string') return { text: item.trim(), due: null };
+      if (!item || typeof item !== 'object') return null;
+      const text = typeof item.text === 'string' ? item.text.trim() : '';
+      if (!text) return null;
+      const dueRaw = item.due == null ? '' : String(item.due).trim();
+      let due = null;
+      if (dueRaw && dueRaw !== 'null') {
+        const at = Date.parse(dueRaw);
+        if (isFinite(at)) due = new Date(at).toISOString();
+      }
+      return { text: clip(text, 60), due };
+    })
+    .filter(Boolean)
+    .slice(0, 30);
+  const notes = (Array.isArray(parsed.notes) ? parsed.notes : [])
+    .map((item) => (typeof item === 'string' ? item.trim() : ''))
+    .filter(Boolean)
+    .map((item) => clip(item, 80))
+    .slice(0, 10);
+  if (!todos.length && !notes.length) return null;
+  return { todos, notes };
+}
+
 const SYSTEM_PROMPT = [
   '你是星露谷的祝尼魔，住在用户界面角落。看下面最近的对话，用一句话说清【最后一轮】干了什么。',
   '输入格式：每轮是「用户: …」或「助手: …」，后面的「[动作]」是这一轮调用过的工具和参数。',
@@ -500,6 +554,21 @@ export function createJunimoHost(ctx, config) {
     return { ok: true, line: parsed.line, points: parsed.points };
   };
 
+  /* one model call: free-form text in, todos + notes out */
+  const organize = async (route, text, nowIso) => {
+    const raw = await complete(ctx, {
+      provider: route && route.provider,
+      model: route && route.model,
+      system: ORGANIZE_PROMPT,
+      prompt: ['当前时间：' + nowIso, '便签内容：', text, '', '请按要求输出 JSON。'].join('\n'),
+      maxTokens: 700,
+      timeoutMs: 120_000,
+    });
+    const parsed = parseOrganized(raw);
+    if (!parsed) return { ok: false, reason: 'unparsed', todos: [], notes: [] };
+    return { ok: true, todos: parsed.todos, notes: parsed.notes };
+  };
+
   const handler = async (req, res) => {
     let url = null;
     try {
@@ -528,6 +597,21 @@ export function createJunimoHost(ctx, config) {
         }
         const result = await summarize({ provider, model }, sessionId, typeof body.title === 'string' ? body.title : '');
         return sendJson(res, 200, result);
+      }
+      if (method === 'POST' && (tail === '/organize' || tail === '/organize/')) {
+        const body = await readJson(req);
+        const text = typeof body.text === 'string' ? body.text : '';
+        if (!text.trim()) return sendJson(res, 200, { ok: false, reason: 'empty', todos: [], notes: [] });
+        const provider = typeof body.provider === 'string' ? body.provider : '';
+        const model = typeof body.model === 'string' ? body.model : '';
+        if (!provider || !model) return sendJson(res, 200, { ok: false, reason: 'no-model', todos: [], notes: [] });
+        const nowIso = typeof body.now === 'string' && body.now ? body.now : new Date().toISOString();
+        try {
+          const result = await organize({ provider, model }, clip(text, 4000), nowIso);
+          return sendJson(res, 200, result);
+        } catch (error) {
+          return sendJson(res, 200, { ok: false, reason: 'error', message: String((error && error.message) || error), todos: [], notes: [] });
+        }
       }
       if (method === 'GET' && (tail === '/diag' || tail === '/diag/')) {
         const llm = typeof ctx.get === 'function' ? ctx.get('llm') : null;

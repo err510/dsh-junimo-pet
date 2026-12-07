@@ -878,6 +878,7 @@ window.__ModuleLoader__.load({
         on: '开',
         off: '关',
         name: '祝尼魔',
+        note: '便签',
       },
       en: {
         sound: 'Sound',
@@ -896,6 +897,7 @@ window.__ModuleLoader__.load({
         on: 'on',
         off: 'off',
         name: 'Junimo',
+        note: 'Note',
       },
     };
 
@@ -1183,6 +1185,29 @@ window.__ModuleLoader__.load({
 .jp-menu .jp-menu-value{color:#5c7040;font-weight:500}
 .jp-recap-status{margin:2px 7px 4px;padding:3px 5px;background:#f3f0e2;border-left:3px solid #8a9a6a;color:#4a5338;font-weight:500;line-height:1.35;word-break:break-all}
 .jp-recap-error{margin:2px 7px 4px;padding:3px 5px;background:#ffe9e3;border-left:3px solid #d4553b;color:#8a2f1c;font-weight:500;line-height:1.35;word-break:break-all}
+.jp-note{position:fixed;z-index:9;display:flex;flex-direction:column;gap:6px;width:320px;max-width:calc(100vw - 24px);max-height:min(480px,74vh);box-sizing:border-box;padding:8px;background:#fdf3d8;border:2px solid #7a4a21;box-shadow:inset 0 0 0 2px #e8c98f,3px 3px 0 rgba(24,34,14,.25);color:#3a2418;font-family:'JunimoPixel',ui-monospace,SFMono-Regular,Menlo,"PingFang SC",monospace;line-height:1.5;text-align:left;pointer-events:auto;-webkit-font-smoothing:none}
+.jp-note-head{display:flex;align-items:center;justify-content:space-between}
+.jp-note-name{font-weight:600;color:#5c3a18}
+.jp-note-x{border:0;background:none;font:inherit;color:#7a4a21;cursor:pointer;padding:0 3px;line-height:1}
+.jp-note-text{width:100%;box-sizing:border-box;min-height:84px;max-height:170px;resize:vertical;padding:5px 6px;border:2px solid #c9a668;background:#fffdf6;color:#3a2418;font:inherit;line-height:1.5}
+.jp-note-text::placeholder{color:#a89878}
+.jp-note-actions{display:flex;gap:6px}
+.jp-note-btn{flex:1;padding:4px 6px;border:2px solid #7a4a21;background:#e8c98f;color:#3a2418;font:inherit;font-weight:600;cursor:pointer}
+.jp-note-btn:hover:not(:disabled){background:#f0d8a8}
+.jp-note-btn:disabled{opacity:.6;cursor:default}
+.jp-note-ghost{flex:0 0 auto;background:transparent}
+.jp-note-err{color:#8a2f1c;background:#ffe9e3;border-left:3px solid #d4553b;padding:3px 5px;word-break:break-all}
+.jp-note-body{overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:8px;min-height:0}
+.jp-note-sec{display:flex;flex-direction:column;gap:3px}
+.jp-note-title{font-weight:600;color:#7a4a21;border-bottom:1px dashed #c9a668;padding-bottom:2px}
+.jp-note-item{display:flex;align-items:flex-start;gap:5px;cursor:pointer}
+.jp-note-check{margin:3px 0 0;flex:0 0 auto}
+.jp-note-label{flex:1;word-break:break-word}
+.jp-note-done .jp-note-label{text-decoration:line-through;color:#8a7a5a}
+.jp-note-meta{display:flex;flex-direction:column;align-items:flex-end;font-size:.86em;color:#7a6a4a;white-space:nowrap}
+.jp-note-count{color:#b4661f}
+.jp-note-line{word-break:break-word}
+.jp-note-empty{color:#8a7a5a}
 .jp-picker{pointer-events:auto;z-index:8;line-height:1.4;font-family:'JunimoPixel',ui-monospace,SFMono-Regular,Menlo,"PingFang SC",monospace;font-weight:600;-webkit-font-smoothing:none;text-align:left;min-width:180px;max-width:min(320px,calc(100vw - 24px));max-height:min(240px,40vh);max-height:min(240px,40dvh);overflow-y:auto;overscroll-behavior:contain;box-sizing:border-box;margin:4px 0 2px;padding:4px;border:2px solid #c9a668;background:#fffdf6}
 .jp-picker-item{display:block;width:100%;text-align:left;padding:3px 6px;border:0;background:transparent;color:#3a2418;font:inherit;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
 .jp-picker-item:hover{background:#e8c98f}
@@ -1595,6 +1620,7 @@ window.__ModuleLoader__.load({
             /* the model picker is a sibling, not a child: clicking it must not
                close the menu under the user's finger */
             if (target.closest('[data-junimo-picker]')) return;
+            if (target.closest('[data-junimo-note]')) return;
             setMenuOpen(false);
           };
           const onKey = (event) => {
@@ -1692,6 +1718,7 @@ window.__ModuleLoader__.load({
         const dlgRef = React.useRef(null);
         const [menuPos, setMenuPos] = React.useState(null);
         const [pickerPos, setPickerPos] = React.useState(null);
+        const [noteOpen, setNoteOpen] = React.useState(false);
 
         /* 把摘要失败的原因接进 store，菜单里能看到 */
         React.useEffect(() => {
@@ -2038,6 +2065,18 @@ window.__ModuleLoader__.load({
                     type: 'button',
                     role: 'menuitem',
                     onClick: () => {
+                      setMenuOpen(false);
+                      setNoteOpen(true);
+                    },
+                  },
+                  h('span', null, copy.note),
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    role: 'menuitem',
+                    onClick: () => {
                       const index = SIZES.indexOf(store.get().prefs.size);
                       patchPrefs({ size: SIZES[(index + 1) % SIZES.length] });
                     },
@@ -2085,6 +2124,11 @@ window.__ModuleLoader__.load({
                       : h('div', { className: 'jp-picker-note' }, copy.noModels),
               )
             : null,
+          h(NotePanel, {
+            open: noteOpen,
+            onClose: () => setNoteOpen(false),
+            fontPx: Math.max(11, Math.round(size * 0.13)),
+          }),
           h(
             'button',
             {
@@ -2103,6 +2147,293 @@ window.__ModuleLoader__.load({
       }
 
       return Pet;
+    }
+
+    /* ------------------------------------------------------------------ *
+     * 7b. Sticky note: free-form text in, organised todos + notes out
+     * ------------------------------------------------------------------ */
+    const NOTE_KEY = 'dsh-junimo-pet:note:v1';
+
+    function loadNote() {
+      const base = { text: '', todos: [], notes: [], updatedAt: 0 };
+      try {
+        const raw = window.localStorage.getItem(NOTE_KEY);
+        if (!raw) return base;
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object') return base;
+        return {
+          text: typeof parsed.text === 'string' ? parsed.text : '',
+          todos: Array.isArray(parsed.todos)
+            ? parsed.todos
+                .filter((item) => item && typeof item.text === 'string')
+                .map((item, index) => ({
+                  id: typeof item.id === 'string' ? item.id : 't' + index,
+                  text: item.text,
+                  due: typeof item.due === 'string' ? item.due : null,
+                  done: item.done === true,
+                }))
+            : [],
+          notes: Array.isArray(parsed.notes) ? parsed.notes.filter((item) => typeof item === 'string') : [],
+          updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0,
+        };
+      } catch (error) {
+        return base;
+      }
+    }
+
+    function saveNote(note) {
+      try {
+        window.localStorage.setItem(NOTE_KEY, JSON.stringify(note));
+      } catch (error) {
+        /* quota or private mode: the note still works for this session */
+      }
+    }
+
+    function organizeNote(text, provider, model) {
+      if (typeof fetch !== 'function') return Promise.resolve({ ok: false, reason: 'no-fetch', todos: [], notes: [] });
+      const controller = typeof AbortController === 'function' ? new AbortController() : null;
+      let aborted = false;
+      const timer = controller
+        ? window.setTimeout(() => {
+            aborted = true;
+            controller.abort();
+          }, 150000)
+        : null;
+      let request;
+      try {
+        request = fetch(HOST_API + '/organize', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ text, provider, model, now: new Date().toISOString() }),
+          signal: controller ? controller.signal : undefined,
+        });
+      } catch (error) {
+        if (timer) window.clearTimeout(timer);
+        return Promise.resolve({ ok: false, reason: 'network', todos: [], notes: [] });
+      }
+      return Promise.resolve(request)
+        .then((res) => (res && res.ok ? res.json() : null))
+        .then((data) => {
+          if (timer) window.clearTimeout(timer);
+          return data || { ok: false, reason: 'bad-response', todos: [], notes: [] };
+        })
+        .catch((error) => {
+          if (timer) window.clearTimeout(timer);
+          return { ok: false, reason: aborted ? 'timeout' : 'network', message: String((error && error.message) || ''), todos: [], notes: [] };
+        });
+    }
+
+    /* "3 小时后" / "已过期 12 分钟" — recomputed every second while open */
+    function countdownOf(due, now) {
+      if (!due) return '';
+      const at = Date.parse(due);
+      if (!isFinite(at)) return '';
+      const overdue = at < now;
+      let diff = overdue ? now - at : at - now;
+      const secs = Math.round(diff / 1000);
+      let label;
+      if (secs < 60) label = secs + ' 秒';
+      else if (secs < 3600) label = Math.floor(secs / 60) + ' 分 ' + (secs % 60) + ' 秒';
+      else if (secs < 86400) label = Math.floor(secs / 3600) + ' 小时 ' + Math.floor((secs % 3600) / 60) + ' 分';
+      else label = Math.floor(secs / 86400) + ' 天 ' + Math.floor((secs % 86400) / 3600) + ' 小时';
+      return overdue ? '已过期 ' + label : label + '后';
+    }
+
+    function dueText(due) {
+      const at = Date.parse(due);
+      if (!isFinite(at)) return '';
+      const d = new Date(at);
+      const pad = (n) => (n < 10 ? '0' + n : String(n));
+      const today = new Date();
+      const sameDay = d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth() && d.getDate() === today.getDate();
+      const day = sameDay ? '今天' : d.getMonth() + 1 + '月' + d.getDate() + '日';
+      return day + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+    }
+
+    function NotePanel({ open, onClose, fontPx }) {
+      const [note, setNote] = React.useState(loadNote);
+      const [busy, setBusy] = React.useState(false);
+      const [error, setError] = React.useState('');
+      const [pos, setPos] = React.useState(null);
+      const [now, setNow] = React.useState(Date.now());
+      const panelRef = React.useRef(null);
+      const prefs = React.useMemo(() => loadPrefs(), [open]);
+
+      React.useEffect(() => {
+        if (!open) return;
+        const timer = window.setInterval(() => setNow(Date.now()), 1000);
+        return () => window.clearInterval(timer);
+      }, [open]);
+
+      React.useEffect(() => {
+        if (!open) {
+          setPos(null);
+          return;
+        }
+        const place = () => {
+          const pet = document.querySelector('[data-junimo-pet="root"]');
+          const panel = panelRef.current;
+          if (!pet || !panel) return;
+          if (typeof pet.getBoundingClientRect !== 'function') return;
+          const pb = pet.getBoundingClientRect();
+          const box = panel.getBoundingClientRect();
+          if (!box.width || !box.height) return;
+          setPos(placeNear(pb, box.width, box.height, ['left', 'up', 'right', 'down'], 12));
+        };
+        place();
+        if (typeof ResizeObserver !== 'function') return;
+        const ro = new ResizeObserver(place);
+        if (panelRef.current) ro.observe(panelRef.current);
+        return () => ro.disconnect();
+      }, [open]);
+
+      const update = (patch) => {
+        setNote((current) => {
+          const next = Object.assign({}, current, patch);
+          saveNote(next);
+          return next;
+        });
+      };
+
+      const run = () => {
+        const text = note.text.trim();
+        if (!text || busy) return;
+        if (!prefs.aiProvider || !prefs.aiModel) {
+          setError('先在右键菜单里选一个模型');
+          return;
+        }
+        setBusy(true);
+        setError('');
+        organizeNote(text, prefs.aiProvider, prefs.aiModel).then((result) => {
+          setBusy(false);
+          if (!result || !result.ok) {
+            const reason = (result && result.reason) || 'error';
+            setError(
+              reason === 'no-model'
+                ? '没有可用的模型'
+                : reason === 'timeout'
+                  ? '模型超时了，换个小一点的模型试试'
+                  : '整理失败：' + reason + (result && result.message ? ' · ' + String(result.message).slice(0, 60) : ''),
+            );
+            return;
+          }
+          const stamp = Date.now();
+          update({
+            todos: (result.todos || []).map((item, index) => ({
+              id: 't' + stamp + '-' + index,
+              text: item.text,
+              due: item.due || null,
+              done: false,
+            })),
+            notes: result.notes || [],
+            updatedAt: stamp,
+          });
+        });
+      };
+
+      if (!open) return null;
+
+      const style = pos
+        ? { position: 'fixed', left: pos.left + 'px', top: pos.top + 'px' }
+        : { position: 'fixed', left: '12px', top: '12px', visibility: 'hidden' };
+
+      return h(
+        'div',
+        {
+          className: 'jp-note',
+          ref: panelRef,
+          'data-junimo-note': '',
+          style: Object.assign({ fontSize: fontPx + 'px' }, style),
+          onPointerDown: (e) => e.stopPropagation(),
+        },
+        h(
+          'div',
+          { className: 'jp-note-head' },
+          h('span', { className: 'jp-note-name' }, '便签'),
+          h(
+            'button',
+            { type: 'button', className: 'jp-note-x', 'aria-label': '关闭', onClick: onClose },
+            '×',
+          ),
+        ),
+        h('textarea', {
+          className: 'jp-note-text',
+          value: note.text,
+          spellCheck: false,
+          placeholder: '随手记：待办、想法、今天的事…写完点「一键整理」',
+          onChange: (e) => update({ text: e.target.value }),
+        }),
+        h(
+          'div',
+          { className: 'jp-note-actions' },
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'jp-note-btn',
+              disabled: busy,
+              onClick: run,
+            },
+            busy ? '整理中…' : '一键整理',
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'jp-note-btn jp-note-ghost',
+              onClick: () => {
+                update({ text: '', todos: [], notes: [], updatedAt: 0 });
+                setError('');
+              },
+            },
+            '清空',
+          ),
+        ),
+        error ? h('div', { className: 'jp-note-err' }, error) : null,
+        h(
+          'div',
+          { className: 'jp-note-body' },
+          h(
+            'div',
+            { className: 'jp-note-sec' },
+            h('div', { className: 'jp-note-title' }, '待办'),
+            note.todos.length
+              ? note.todos.map((item) =>
+                  h(
+                    'label',
+                    { key: item.id, className: 'jp-note-item' + (item.done ? ' jp-note-done' : '') },
+                    h('input', {
+                      type: 'checkbox',
+                      className: 'jp-note-check',
+                      checked: item.done,
+                      onChange: (e) =>
+                        update({
+                          todos: note.todos.map((row) => (row.id === item.id ? Object.assign({}, row, { done: e.target.checked }) : row)),
+                        }),
+                    }),
+                    h('span', { className: 'jp-note-label' }, item.text),
+                    item.due
+                      ? h(
+                          'span',
+                          { className: 'jp-note-meta' },
+                          h('span', { className: 'jp-note-due' }, dueText(item.due)),
+                          item.done ? null : h('span', { className: 'jp-note-count' }, countdownOf(item.due, now)),
+                        )
+                      : null,
+                  ),
+                )
+              : h('div', { className: 'jp-note-empty' }, '暂无'),
+          ),
+          h(
+            'div',
+            { className: 'jp-note-sec' },
+            h('div', { className: 'jp-note-title' }, '记事'),
+            note.notes.length
+              ? note.notes.map((line, index) => h('div', { key: 'n' + index, className: 'jp-note-line' }, line))
+              : h('div', { className: 'jp-note-empty' }, '暂无'),
+          ),
+        ),
+      );
     }
 
     /* ------------------------------------------------------------------ *

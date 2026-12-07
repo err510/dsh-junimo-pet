@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Junimo Alerts",
-    "description": "A Stardew Valley Junimo in the corner of the page: it chirps when an approval sits unanswered or a session stalls, and recaps each finished reply in one line."
+    "description": "A Stardew Valley Junimo in the corner of the DSH Web UI: it chirps when an approval sits unanswered or a session stalls, recaps each finished reply, and turns a quick sticky note into checkable todos with countdowns plus a tidy record."
   }
 }
