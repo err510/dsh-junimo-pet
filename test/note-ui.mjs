@@ -346,6 +346,20 @@ if (rowWithDue) {
   check(!rowWithDue.querySelector('.jp-note-meta'), '不再用上下堆叠的 meta 容器');
   const chip = rowWithDue.querySelector('.jp-note-count');
   check(chip.tagName === 'SPAN' && chip.getAttribute('role') === null, '倒计时只是文字，不是按钮');
+  const duePill = rowWithDue.querySelector('.jp-note-due');
+  check(Boolean(duePill) && duePill.classList.contains('jp-note-pill'), '日期时间也是小药丸');
+  check(chip.classList.contains('jp-note-pill'), '倒计时和日期时间是同一套药丸样式');
+  const cssText = [...document.styleSheets]
+    .flatMap((sheet) => {
+      try {
+        return [...sheet.cssRules];
+      } catch (e) {
+        return [];
+      }
+    })
+    .map((rule) => rule.cssText)
+    .join('\n');
+  check(/\.jp-note-count\s*\{[^}]*font-weight:\s*700/.test(cssText), '倒计时的字是加粗的');
 }
 
 /* 15. 右键删除待办 */
@@ -399,11 +413,37 @@ if (area) {
     area.dispatchEvent(new win.Event('input', { bubbles: true }));
   });
   await flush();
+  const areaGrip = document.querySelector('.jp-note-editwrap .jp-note-grip');
+  check(Boolean(areaGrip), '记事编辑框下方有高度把手');
+  if (areaGrip && area) {
+    const h0 = parseInt(area.style.height, 10) || 0;
+    await pointer(areaGrip, 'pointerdown', 200, 200);
+    await pointer(win, 'pointermove', 200, 268);
+    await pointer(win, 'pointerup', 200, 268);
+    const h1 = parseInt(area.style.height, 10) || 0;
+    check(h1 > h0, '拖动把手能改记事编辑框高度', h0 + ' → ' + h1);
+  }
   const saveBtn = [...document.querySelectorAll('.jp-note-editing-actions button')].find((b) => b.textContent.trim() === '保存');
   if (saveBtn) await click(saveBtn);
   const savedNotes = JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').notes;
   check(savedNotes.length === 3 && savedNotes[2] === '第三条记事', '整块编辑按行保存', JSON.stringify(savedNotes));
   check(document.querySelectorAll('.jp-note-line').length === 3, '界面上也变成三行');
+
+  const savedLayout = (JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').layout || {});
+  check(typeof savedLayout.editArea === 'number' && savedLayout.editArea > 110, '编辑框高度已记住', String(savedLayout.editArea));
+
+  const listAgain = [...document.querySelectorAll('.jp-note-list')].pop();
+  await act(async () => {
+    listAgain.dispatchEvent(new win.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 400, clientY: 300 }));
+  });
+  await flush();
+  const menuAgain = document.querySelector('.jp-note-menu');
+  const editAgain = menuAgain && [...menuAgain.querySelectorAll('button')].find((b) => b.textContent.trim() === '编辑');
+  if (editAgain) await click(editAgain);
+  const reopened = document.querySelector('.jp-note-edit-area');
+  check(Boolean(reopened) && parseInt(reopened.style.height, 10) === savedLayout.editArea, '再次打开时沿用记住的高度', reopened && reopened.style.height);
+  const cancelBtn = [...document.querySelectorAll('.jp-note-editing-actions button')].find((b) => b.textContent.trim() === '取消');
+  if (cancelBtn) await click(cancelBtn);
 }
 
 /* 17. 右键删除记事 = 清空整块 */

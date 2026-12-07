@@ -1221,8 +1221,9 @@ window.__ModuleLoader__.load({
 .jp-note-check{margin:0;flex:0 0 auto}
 .jp-note-label{flex:1;min-width:0;word-break:break-word}
 .jp-note-done .jp-note-label{text-decoration:line-through;color:#8a7a5a}
-.jp-note-due{flex:0 0 auto;width:6.6em;text-align:right;font-size:.85em;color:#8a7455;white-space:nowrap;font-variant-numeric:tabular-nums}
-.jp-note-count{flex:0 0 auto;display:inline-block;width:7em;box-sizing:border-box;padding:0 3px;border:1px solid #dcc49a;border-radius:3px;background:#f7e8c8;color:#8a5a1c;font-size:.88em;line-height:1.6;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums;cursor:default;user-select:none}
+.jp-note-pill{flex:0 0 auto;display:inline-block;box-sizing:border-box;padding:0 5px;border:1px solid #dcc49a;border-radius:3px;background:#f3e6cb;color:#7a6444;font-size:.84em;line-height:1.6;text-align:center;white-space:nowrap;font-variant-numeric:tabular-nums}
+.jp-note-due{width:6.6em}
+.jp-note-count{width:7em;font-weight:700;background:#f7e8c8;color:#8a5a1c}
 .jp-note-over{background:#fbe3d8;border-color:#e3b6a3;color:#a03d22}
 .jp-note-line{word-break:break-word;padding-left:2px}
 .jp-note-empty{color:#8a7a5a}
@@ -1230,7 +1231,9 @@ window.__ModuleLoader__.load({
 .jp-note-edit{flex:1;min-width:0;padding:0 4px;border:1px solid #c9a668;background:#fffdf6;color:#3a2418;font:inherit;line-height:1.4}
 .jp-note-edit-time{flex:0 0 auto;width:11.5em;padding:0 2px;border:1px solid #c9a668;background:#fffdf6;color:#3a2418;font:inherit;font-size:.8em;line-height:1.4}
 .jp-note-editing-block{display:flex;flex-direction:column;gap:4px;width:100%}
-.jp-note-edit-area{width:100%;box-sizing:border-box;min-height:4.5em;resize:vertical;padding:4px;border:1px solid #c9a668;background:#fffdf6;color:#3a2418;font:inherit;line-height:1.5}
+.jp-note-editwrap{display:flex;flex-direction:column;width:100%}
+.jp-note-editwrap .jp-note-grip{position:static;left:auto;right:auto;bottom:auto;height:9px;margin-top:2px;border-top:1px dashed #d8bf8f}
+.jp-note-edit-area{width:100%;box-sizing:border-box;min-height:60px;resize:none;padding:4px;border:1px solid #c9a668;background:#fffdf6;color:#3a2418;font:inherit;line-height:1.5}
 .jp-note-editing-actions{display:flex;gap:4px;justify-content:flex-end}
 .jp-note-mini{flex:0 0 auto;padding:1px 8px;font-size:.85em}
 .jp-note-menu{position:fixed;z-index:10;display:flex;flex-direction:column;min-width:84px;padding:3px;background:#fdf3d8;border:2px solid #7a4a21;box-shadow:2px 2px 0 rgba(24,34,14,.25)}
@@ -2192,7 +2195,7 @@ window.__ModuleLoader__.load({
      * ------------------------------------------------------------------ */
     const NOTE_KEY = 'dsh-junimo-pet:note:v1';
 
-    const NOTE_DEFAULT = { x: null, y: null, w: 320, h: 470, split: 0.45, text: 84 };
+    const NOTE_DEFAULT = { x: null, y: null, w: 320, h: 470, split: 0.45, text: 84, editArea: 110 };
     const NOTE_MIN_W = 260;
     const NOTE_MIN_H = 280;
 
@@ -2227,6 +2230,7 @@ window.__ModuleLoader__.load({
               h: Math.max(NOTE_MIN_H, num(raw.h, NOTE_DEFAULT.h)),
               split: Math.min(0.8, Math.max(0.2, num(raw.split, NOTE_DEFAULT.split))),
               text: Math.min(400, Math.max(48, num(raw.text, NOTE_DEFAULT.text))),
+              editArea: Math.min(400, Math.max(60, num(raw.editArea, NOTE_DEFAULT.editArea))),
             };
           })(),
         };
@@ -2488,7 +2492,8 @@ window.__ModuleLoader__.load({
         const x = Math.min(Math.max(0, next.x), Math.max(0, vw - w));
         const y = Math.min(Math.max(0, next.y), Math.max(0, vh - h));
         const text = Math.min(Math.max(48, next.text == null ? NOTE_DEFAULT.text : next.text), Math.max(48, h - 220));
-        return { x, y, w, h, split: Math.min(0.8, Math.max(0.2, next.split)), text };
+        const editArea = Math.min(Math.max(60, next.editArea == null ? NOTE_DEFAULT.editArea : next.editArea), Math.max(60, h - 180));
+        return { x, y, w, h, split: Math.min(0.8, Math.max(0.2, next.split)), text, editArea };
       };
 
       React.useEffect(() => {
@@ -2609,6 +2614,19 @@ window.__ModuleLoader__.load({
           (e, sx, sy) => {
             const next = Math.min(Math.max(48, base + (e.clientY - sy)), Math.max(48, from.h - 220));
             updateQuiet({ layout: clampLayout(Object.assign({}, from, { text: next })) });
+          },
+          () => saveNote(noteRef.current),
+        );
+      };
+
+      const startEditAreaResize = (event) => {
+        const from = Object.assign({}, layout);
+        const base = from.editArea == null ? NOTE_DEFAULT.editArea : from.editArea;
+        beginPointer(
+          event,
+          (e, sx, sy) => {
+            const next = Math.min(Math.max(60, base + (e.clientY - sy)), Math.max(60, from.h - 180));
+            updateQuiet({ layout: clampLayout(Object.assign({}, from, { editArea: next })) });
           },
           () => saveNote(noteRef.current),
         );
@@ -2791,13 +2809,19 @@ window.__ModuleLoader__.load({
               if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) commitEdit();
             },
           },
-          h('textarea', {
-            className: 'jp-note-edit-area',
-            value: draft,
-            autoFocus: true,
-            spellCheck: false,
-            onChange: (e) => setDraft(e.target.value),
-          }),
+          h(
+            'div',
+            { className: 'jp-note-editwrap' },
+            h('textarea', {
+              className: 'jp-note-edit-area',
+              value: draft,
+              autoFocus: true,
+              spellCheck: false,
+              style: { height: (layout.editArea == null ? NOTE_DEFAULT.editArea : layout.editArea) + 'px' },
+              onChange: (e) => setDraft(e.target.value),
+            }),
+            h('div', { className: 'jp-note-grip', onPointerDown: startEditAreaResize, title: '拖动调整高度' }),
+          ),
           h(
             'div',
             { className: 'jp-note-editing-actions' },
@@ -2902,11 +2926,11 @@ window.__ModuleLoader__.load({
                                 }),
                             }),
                             h('span', { key: 'label', className: 'jp-note-label' }, item.text),
-                            item.due ? h('span', { key: 'due', className: 'jp-note-due' }, dueText(item.due)) : null,
+                            item.due ? h('span', { key: 'due', className: 'jp-note-due jp-note-pill' }, dueText(item.due)) : null,
                             item.due && !item.done
                               ? h(
                                   'span',
-                                  { key: 'count', className: 'jp-note-count' + (isOverdue(item.due, now) ? ' jp-note-over' : '') },
+                                  { key: 'count', className: 'jp-note-count jp-note-pill' + (isOverdue(item.due, now) ? ' jp-note-over' : '') },
                                   countdownOf(item.due, now),
                                 )
                               : null,
