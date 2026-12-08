@@ -996,11 +996,18 @@ window.__ModuleLoader__.load({
       const base = recaps && typeof recaps === 'object' ? recaps : {};
       const bag = base[id] && Array.isArray(base[id].list) ? base[id] : null;
       const rest = (bag ? bag.list : []).filter((item) => item && item.at !== entry.at);
+      const prevIndex = bag && typeof bag.index === 'number' ? bag.index : 0;
+      const list = [entry].concat(rest).slice(0, RECAP_KEEP);
+      /* 你正在往回翻（不在最新一页）时，新的一条插到最前面：页码顺延一格，
+         你看到的还是同一条，不会被打断；停在最新一页时就跟着最新的走 */
+      const index = prevIndex === 0 ? 0 : Math.min(prevIndex + 1, list.length - 1);
       const next = Object.assign({}, base);
       next[id] = {
-        list: [entry].concat(rest).slice(0, RECAP_KEEP),
-        index: 0,
+        list,
+        index,
         seenAt: bag && bag.seenAt ? bag.seenAt : 0,
+        /* 不在最新页时留个记号：翻页箭头上的小红点，提示「上面还有新的」 */
+        freshAt: index > 0 ? Date.now() : 0,
       };
       const ids = Object.keys(next);
       if (ids.length > RECAP_SESSIONS) {
@@ -1437,17 +1444,16 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
 .jp-dlg-hidden{visibility:hidden}
 .jp-dlg-head{display:flex;align-items:center;gap:6px;margin-bottom:2px}
 .jp-dlg-acts{flex:0 0 auto;display:flex;align-items:center;gap:2px;height:16px;margin-left:auto;position:relative;right:-8px}
-.jp-dlg-title+.jp-dlg-acts{top:-6px}
-.jp-pager{position:absolute;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:space-between;width:20px;padding:1px 0;background:#e8c98f;border:2px solid #7a4a21;box-shadow:2px 2px 0 rgba(24,34,14,.28);pointer-events:auto;cursor:default;user-select:none;animation:jp-fade .16s steps(2,end)}
-.jp-pager[data-side="right"]{left:100%;margin-left:5px;top:0}
-.jp-pager[data-side="left"]{right:100%;margin-right:5px;top:0}
-.jp-pager-btn{width:16px;height:14px;padding:0;border:0;background:none;color:#5c3a18;cursor:pointer;pointer-events:auto;display:flex;align-items:center;justify-content:center}
-.jp-pager-btn::before{content:'';display:block;width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent}
-.jp-pager-btn[data-jp-prev]::before{border-bottom:5px solid currentColor}
-.jp-pager-btn[data-jp-next]::before{border-top:5px solid currentColor}
+.jp-dlg-head > .jp-dlg-title ~ .jp-dlg-acts{top:-6px}
+.jp-pager{flex:0 0 auto;display:flex;align-items:center;margin-left:2px;user-select:none}
+.jp-pager-btn{position:relative;width:11px;height:16px;padding:0;border:0;background:none;color:#7a4a21;cursor:pointer;pointer-events:auto;display:flex;align-items:center;justify-content:center}
+.jp-pager-btn::before{content:'';display:block;width:0;height:0;border-top:3px solid transparent;border-bottom:3px solid transparent}
+.jp-pager-btn[data-jp-prev]::before{border-right:4px solid currentColor}
+.jp-pager-btn[data-jp-next]::before{border-left:4px solid currentColor}
 .jp-pager-btn:hover:not(:disabled){background:#d3a967}
-.jp-pager-btn:disabled{opacity:.3;cursor:default}
-.jp-pager-count{font-size:10px;line-height:11px;color:#5c3a18;letter-spacing:0;writing-mode:horizontal-tb}
+.jp-pager-btn:disabled{opacity:.28;cursor:default}
+.jp-pager-btn[data-fresh]::after{content:'';position:absolute;top:1px;right:0;width:3px;height:3px;background:#c8541e;box-shadow:0 0 0 1px #f4f0e4}
+.jp-pager-count{min-width:20px;text-align:center;font-size:10px;line-height:16px;color:#7a4a21;letter-spacing:0}
 .jp-dlg-x,.jp-dlg-copy{width:16px;height:16px;padding:0;border:0;background:#e8c98f;color:#5c3a18;font:inherit;line-height:15px;text-align:center;cursor:pointer;pointer-events:auto;display:flex;align-items:center;justify-content:center}
 .jp-dlg-x:hover,.jp-dlg-copy:hover{background:#d3a967}
 .jp-dlg-copy-done{background:#c3dc94;color:#33501a}
@@ -1536,6 +1542,48 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
       const [copied, setCopied] = React.useState(false);
       /* 只有 AI 播报的摘要给复制按钮；审批、卡住、表情这些提醒不给 */
       const canCopy = kind === 'recap' && Boolean(String(line == null ? '' : line).trim() || items.length);
+      /* 翻页在卡片里面：标题右边、复制按钮左边的三个小格子 */
+      const pagerNode =
+        pager && pager.total > 1
+          ? h(
+              'div',
+              { className: 'jp-pager', 'data-jp-pager': '' },
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'jp-pager-btn',
+                  'data-jp-prev': '',
+                  'aria-label': '上一条摘要',
+                  disabled: pager.index >= pager.total - 1,
+                  onPointerDown: (e) => e.stopPropagation(),
+                  onClick: (e) => {
+                    e.stopPropagation();
+                    pager.onPrev();
+                  },
+                },
+                null,
+              ),
+              h('span', { className: 'jp-pager-count' }, pager.index + 1 + '/' + pager.total),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'jp-pager-btn',
+                  'data-jp-next': '',
+                  'data-fresh': pager.fresh ? '' : undefined,
+                  'aria-label': '下一条摘要',
+                  disabled: pager.index <= 0,
+                  onPointerDown: (e) => e.stopPropagation(),
+                  onClick: (e) => {
+                    e.stopPropagation();
+                    pager.onNext();
+                  },
+                },
+                null,
+              ),
+            )
+          : null;
       return h(
         'div',
         {
@@ -1556,6 +1604,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           'div',
           { className: 'jp-dlg-head' },
           title ? h('div', { className: 'jp-dlg-title' }, title) : null,
+          pagerNode,
           h(
             'div',
             { className: 'jp-dlg-acts' },
@@ -1629,51 +1678,6 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
         ),
         h('div', { className: 'jp-dlg-line' }, line),
         open && items.length ? h('ul', null, items.map((p, i) => h('li', { key: i }, p))) : null,
-        /* 翻页放在卡片外面：不占卡片内部的位置，摘要/要点的排版一点不受影响 */
-        pager && pager.total > 1
-          ? h(
-              'div',
-              {
-                className: 'jp-pager',
-                'data-jp-pager': '',
-                'data-side': pager.side || 'right',
-                style: { height: (pager.height || 60) + 'px' },
-              },
-              h(
-                'button',
-                {
-                  type: 'button',
-                  className: 'jp-pager-btn',
-                  'data-jp-prev': '',
-                  'aria-label': '上一条摘要',
-                  disabled: pager.index >= pager.total - 1,
-                  onPointerDown: (e) => e.stopPropagation(),
-                  onClick: (e) => {
-                    e.stopPropagation();
-                    pager.onPrev();
-                  },
-                },
-                null,
-              ),
-              h('span', { className: 'jp-pager-count' }, pager.index + 1 + '/' + pager.total),
-              h(
-                'button',
-                {
-                  type: 'button',
-                  className: 'jp-pager-btn',
-                  'data-jp-next': '',
-                  'aria-label': '下一条摘要',
-                  disabled: pager.index <= 0,
-                  onPointerDown: (e) => e.stopPropagation(),
-                  onClick: (e) => {
-                    e.stopPropagation();
-                    pager.onNext();
-                  },
-                },
-                null,
-              ),
-            )
-          : null,
       );
     }
 
@@ -2106,10 +2110,6 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           };
         }, [pickerOpen]);
         const [dlgPos, setDlgPos] = React.useState(null);
-        /* 翻页标签贴在卡片侧面：右边放不下就放左边；
-           高度跟「折叠时的卡片」一样，展开/折叠都不影响它 */
-        const [pagerSide, setPagerSide] = React.useState('right');
-        const [pagerHeight, setPagerHeight] = React.useState(60);
         const [dlgOpen, setDlgOpen] = React.useState(false);
         const [hover, setHover] = React.useState(false);
         const [tick, setTick] = React.useState(0);
@@ -2159,7 +2159,9 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           const current = bag.index || 0;
           const next = Math.min(Math.max(0, current + delta), bag.list.length - 1);
           if (next === current) return;
-          const recaps = Object.assign({}, now.recaps, { [id]: Object.assign({}, bag, { index: next }) });
+          const recaps = Object.assign({}, now.recaps, {
+            [id]: Object.assign({}, bag, { index: next, freshAt: next === 0 ? 0 : bag.freshAt || 0 }),
+          });
           store.set({ recaps });
           pin(12000);
         };
@@ -2168,8 +2170,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
             ? {
                 index: seatRecap.index,
                 total: seatRecap.total,
-                side: pagerSide,
-                height: pagerHeight,
+                fresh: Boolean(seatBag && seatBag.freshAt && Date.now() - seatBag.freshAt < 6000),
                 onPrev: () => shiftRecap(1),
                 onNext: () => shiftRecap(-1),
               }
@@ -2304,9 +2305,6 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           if (!box.width || !box.height) return;
           const pos = placeNear(root.getBoundingClientRect(), box.width, box.height, ['down', 'up', 'right', 'left']);
           setDlgPos(pos);
-          const vw = typeof window !== 'undefined' ? window.innerWidth : 1200;
-          setPagerSide(pos.left + box.width + 24 <= vw ? 'right' : 'left');
-          if (!dlgOpen) setPagerHeight(Math.max(40, Math.round(box.height)));
         }, [dlg, dlgKey, size, dlgOpen, tick, prefs.x, prefs.y]);
 
         const style = { position: 'fixed', left: 0, top: 0, width: size, height: size };

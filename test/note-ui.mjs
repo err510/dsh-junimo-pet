@@ -1291,7 +1291,7 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
     /\.jp-dlg-acts\{[^}]*position:relative/.test(styleText) && /\.jp-dlg-acts\{[^}]*right:-8px/.test(styleText),
     '按钮组往右上角挪（position:relative + right:-8px）',
   );
-  check(/\.jp-dlg-title\+\.jp-dlg-acts\{[^}]*top:-6px/.test(styleText), '有标题时才把按钮再往上提 6px');
+  check(/\.jp-dlg-head > \.jp-dlg-title ~ \.jp-dlg-acts\{[^}]*top:-6px/.test(styleText), '有标题时才把按钮再往上提 6px');
   check(!document.querySelector('.jp-dlg ul'), '20 默认收起，要点不显示');
 
   await click(document.querySelector('.jp-dlg-copy'));
@@ -1484,6 +1484,36 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   check(line() === 'A 的摘要', '24 提醒撤掉，当前会话的摘要自己回来', line());
   check(Boolean(document.querySelector('.jp-dlg-copy')), '24 回来的摘要卡片带复制按钮');
   check(Boolean(document.querySelector('.jp-dlg-title')), '24 回来的摘要卡片带会话名');
+
+  /* 翻看旧摘要时来了新的：不打断你，页码顺延，箭头上有小红点 */
+  T.put({ seatId: 'sess-p', recaps: {}, dialog: null, pinnedUntil: Date.now() + 60_000, dismissedAt: 0, closedAt: 0 });
+  T.putRecap('sess-p', { at: 100, title: '会话 P', line: '第一条', points: [] });
+  T.putRecap('sess-p', { at: 200, title: '会话 P', line: '第二条', points: [] });
+  T.putRecap('sess-p', { at: 300, title: '会话 P', line: '第三条', points: [] });
+  await flush(40);
+  check('25 最新页显示最新的一条', document.querySelector('.jp-dlg-line').textContent === '第三条', document.querySelector('.jp-dlg-line').textContent);
+  await click(document.querySelector('[data-jp-prev]'));
+  await flush(40);
+  await click(document.querySelector('[data-jp-prev]'));
+  await flush(40);
+  check('25 翻到最旧的一条', T.peek().recaps['sess-p'].index === 2 && document.querySelector('.jp-dlg-line').textContent === '第一条', T.peek().recaps['sess-p'].index);
+  T.putRecap('sess-p', { at: 400, title: '会话 P', line: '第四条', points: [] });
+  await flush(40);
+  check('25 来新摘要时不跳页：还停在同一条', document.querySelector('.jp-dlg-line').textContent === '第一条', document.querySelector('.jp-dlg-line').textContent);
+  check('25 页码顺延（2/3 → 3/4）', document.querySelector('.jp-pager-count').textContent === '3/4', document.querySelector('.jp-pager-count').textContent);
+  check('25 「更新」箭头上出现小红点', Boolean(document.querySelector('[data-jp-next][data-fresh]')));
+  await click(document.querySelector('[data-jp-next]'));
+  await flush(40);
+  await click(document.querySelector('[data-jp-next]'));
+  await flush(40);
+  check('25 回到最新页', T.peek().recaps['sess-p'].index === 0 && document.querySelector('.jp-dlg-line').textContent === '第四条', T.peek().recaps['sess-p'].index);
+  check('25 回到最新页后红点消失', !document.querySelector('[data-jp-next][data-fresh]'));
+  T.putRecap('sess-p', { at: 500, title: '会话 P', line: '第五条', points: [] });
+  await flush(40);
+  check('25 停在最新页时直接跟着最新的走', document.querySelector('.jp-dlg-line').textContent === '第五条' && T.peek().recaps['sess-p'].index === 0);
+  check('25 翻页控件在卡片里面（标题那一行）', Boolean(document.querySelector('.jp-dlg-head .jp-pager')), 'head');
+
+  T.put({ dialog: null });
 }
 
 const failed = results.filter((r) => !r.ok);
