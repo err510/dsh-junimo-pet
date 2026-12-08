@@ -1311,6 +1311,7 @@ window.__ModuleLoader__.load({
       tick();
 
       /* a short label for one session: its title, or its id when it has none */
+      /* 提醒和摘要卡片共用这一个取标题的函数 */
       const labelOf = (id) => {
         const title = sessionTitle(id);
         if (title) return title.slice(0, 24);
@@ -1525,7 +1526,8 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
 .jp-dlg-grip-sw{left:0;bottom:0;cursor:nesw-resize}
 .jp-dlg-grip-se{right:0;bottom:0;cursor:nwse-resize}
 .jp-dlg-head{display:flex;align-items:center;gap:6px;margin-bottom:2px}
-.jp-dlg-acts{flex:0 0 auto;display:flex;align-items:center;gap:2px;height:16px;margin-left:auto}
+.jp-dlg-acts{flex:0 0 auto;display:flex;align-items:center;gap:2px;height:16px;margin-left:auto;position:relative;right:-8px}
+.jp-dlg-head > .jp-dlg-title ~ .jp-dlg-acts{top:-6px}
 .jp-pager{flex:0 0 auto;display:flex;align-items:center;height:16px;user-select:none}
 .jp-pager-btn{position:relative;width:11px;height:16px;padding:0;border:0;background:none;color:#7a4a21;cursor:pointer;pointer-events:auto;display:flex;align-items:center;justify-content:center}
 .jp-pager-btn::before{content:'';display:block;width:0;height:0;border-top:3px solid transparent;border-bottom:3px solid transparent}
@@ -1618,13 +1620,13 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
        emote bubble: the Junimo never talks, this is the little note it pins
        next to you. Pinned for a while when it first appears, then it only
        shows while the pointer is on the pet. */
-    function Dialog({ title, line, points, open, onToggle, onClose, style, fontPx, visible, refEl, kind, pager, cardSize, onResizeStart }) {
+    function Dialog({ title, line, points, open, onToggle, onClose, style, fontPx, visible, refEl, kind, pager, cardSize, onResizeStart, dragGuard }) {
       const items = Array.isArray(points) ? points : [];
       const fixW = cardSize && cardSize.w > 0 ? cardSize.w : 0;
       const fixH = cardSize && cardSize.h > 0 ? cardSize.h : 0;
       const grips =
-        kind === 'recap' && typeof onResizeStart === 'function'
-          ? ['n', 'e', 's', 'w', 'nw', 'ne', 'sw', 'se'].map((dir) =>
+        kind === 'recap' && open && typeof onResizeStart === 'function'
+          ? ['n', 'e', 's', 'w'].map((dir) =>
               h('span', {
                 key: 'g' + dir,
                 className: 'jp-dlg-grip jp-dlg-grip-' + dir,
@@ -1690,10 +1692,15 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
             { fontSize: fontPx + 'px' },
             style || {},
             fixW ? { width: fixW + 'px', maxWidth: 'none' } : null,
-            fixH ? { maxHeight: fixH + 'px' } : null,
+            fixH && open ? { height: fixH + 'px' } : null,
           ),
           onPointerDown: (e) => e.stopPropagation(),
           onClick: (e) => {
+            /* 刚拖完边松手的那一次点击不算折叠（只吞掉这一下） */
+            if (dragGuard && dragGuard.current) {
+              dragGuard.current = false;
+              return;
+            }
             const hit = e.target && e.target.closest;
             if (
               hit &&
@@ -1707,10 +1714,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           },
         },
         grips,
-        h(
-          'div',
-          { className: 'jp-dlg-body' },
-        /* 按钮和标题同一行：只挤占标题的宽度，摘要和要点照样满铺 */
+        /* 标题 + 按钮固定在卡片顶上，不跟着内容滚 */
         h(
           'div',
           { className: 'jp-dlg-head' },
@@ -1787,7 +1791,11 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
             ),
           ),
         ),
-        h('div', { className: 'jp-dlg-line' }, line),
+        /* 只有正文和要点进滚动区 */
+        h(
+          'div',
+          { className: 'jp-dlg-body' },
+          h('div', { className: 'jp-dlg-line' }, line),
           open && items.length ? h('ul', null, items.map((p, i) => h('li', { key: i }, p))) : null,
         ),
       );
@@ -2258,6 +2266,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
         });
         const cardSizeRef = React.useRef(cardSize);
         cardSizeRef.current = cardSize;
+        const dragGuard = React.useRef(false);
 
         const startCardResize = (corner) => (event) => {
           if (event.button != null && event.button !== 0) return;
@@ -2270,18 +2279,28 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           const startH = Math.round(box.height) || 80;
           const sx = event.clientX;
           const sy = event.clientY;
+          /* 拖左边/右边只改宽，拖上边/下边只改高 */
+          const hasX = corner.indexOf('e') >= 0 || corner.indexOf('w') >= 0;
+          const hasY = corner.indexOf('n') >= 0 || corner.indexOf('s') >= 0;
+          dragGuard.current = true;
           const onMove = (e) => {
             const dx = e.clientX - sx;
             const dy = e.clientY - sy;
-            const w = Math.max(180, Math.min(560, Math.round(startW + (corner.indexOf('e') >= 0 ? dx : -dx))));
-            const h = Math.max(56, Math.min(520, Math.round(startH + (corner.indexOf('s') >= 0 ? dy : -dy))));
-            setCardSize({ w, h });
+            setCardSize((prev) => {
+              const next = { w: prev.w || startW, h: prev.h || startH };
+              if (hasX) next.w = Math.max(180, Math.min(560, Math.round(startW + (corner.indexOf('e') >= 0 ? dx : -dx))));
+              if (hasY) next.h = Math.max(56, Math.min(520, Math.round(startH + (corner.indexOf('s') >= 0 ? dy : -dy))));
+              return next;
+            });
           };
           const onUp = () => {
             window.removeEventListener('pointermove', onMove);
             window.removeEventListener('pointerup', onUp);
             const size = cardSizeRef.current;
-            patchPrefs({ cardW: size.w, cardH: size.h });
+            const patch = {};
+            if (hasX) patch.cardW = size.w;
+            if (hasY) patch.cardH = size.h;
+            patchPrefs(patch);
           };
           window.addEventListener('pointermove', onMove);
           window.addEventListener('pointerup', onUp);
@@ -2531,6 +2550,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                 pager: pager,
                 cardSize: cardSize,
                 onResizeStart: startCardResize,
+                dragGuard: dragGuard,
                 open: dlgOpen,
                 onToggle: () =>
                   setDlgOpen((open) => {
@@ -4169,17 +4189,18 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
           /* a newer turn wins: never show a stale recap */
           if (!recap || askedAt < lastRecapAt) return;
           lastRecapAt = askedAt;
-          /* 会话名：宿主给的优先，其次会话列表，最后才是 id 前缀 */
+          /* 会话名三层兜底，各管一件事：
+             1) 会话列表（和提醒共用 sessionTitle，最准）
+             2) 宿主侧会话对象（列表里查不到时）
+             3) id 前缀（最后保底，至少不是空白） */
           let who = '';
           try {
-            who = watcher && typeof watcher.labelOf === 'function' && asked != null ? String(watcher.labelOf(asked) || '') : '';
+            who = watcher && typeof watcher.titleOf === 'function' && asked != null ? String(watcher.titleOf(asked) || '') : '';
           } catch (error) {
             who = '';
           }
-          /* 依次兜底：宿主给的 → 会话列表 → done 事件自带的 → id 前缀 */
-          if (recap.title && String(recap.title).trim()) who = String(recap.title).trim();
-          else if (!who && title && String(title).trim()) who = String(title).trim().slice(0, 24);
-          else if (!who) who = String(asked == null ? '' : asked).replace(/^session-/, '').slice(0, 8);
+          if (!who && recap.title) who = String(recap.title).trim().slice(0, 24);
+          if (!who) who = String(asked == null ? '' : asked).replace(/^session-/, '').slice(0, 8);
           const sessionKey = String(asked == null ? '' : asked);
           const before = store.get();
           store.set({

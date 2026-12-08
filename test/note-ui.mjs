@@ -1270,7 +1270,7 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   /* 按钮和标题同一行：卡片内容区（.jp-dlg-body）的第一个孩子是 .jp-dlg-head，
      里面是标题 + 按钮组；卡片本身还有四角的拖动把手 */
   const body = card && card.querySelector('.jp-dlg-body');
-  const head = body && body.firstElementChild;
+  const head = card && card.querySelector('.jp-dlg-head');
   const acts = head && head.querySelector('.jp-dlg-acts');
   check(Boolean(head && head.className.includes('jp-dlg-head')), '第一行是「标题 + 按钮」那一行', head ? head.className : 'none');
   check(Boolean(head && head.querySelector('.jp-dlg-title')), '标题和按钮在同一行', head ? head.textContent : 'none');
@@ -1280,9 +1280,13 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
     acts ? [...acts.children].map((b) => b.className).join(' | ') : 'none',
   );
   check(
-    Boolean(body) && body.children[1] && body.children[1].className.includes('jp-dlg-line'),
-    '摘要不在那一行里（它是下一个兄弟节点）',
-    body && body.children[1] ? body.children[1].className : 'none',
+    Boolean(body) && body.firstElementChild && body.firstElementChild.className.includes('jp-dlg-line'),
+    '摘要在内容区里，和标题分属两个块',
+    body && body.firstElementChild ? body.firstElementChild.className : 'none',
+  );
+  check(
+    Boolean(head) && Boolean(head.querySelector('.jp-dlg-acts')) && !body.contains(head),
+    '按钮组在滚动区外面（负偏移不会被裁掉、也不会撑出横向滚动条）',
   );
   const styleText = [...document.querySelectorAll('style')].map((el) => el.textContent || '').join('\n');
   check(/\.jp-dlg-title\{[^}]*flex:1 1 auto/.test(styleText) && /\.jp-dlg-title\{[^}]*min-width:0/.test(styleText), '标题可收缩（flex:1 + min-width:0），省略号才出得来');
@@ -1290,10 +1294,10 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   check(!/\.jp-dlg-no-title/.test(styleText), '不再有「正文让位」的补丁类');
   /* 按钮贴着右上角：相对定位往上/往右各挪一点，但不影响布局 */
   check(
-    /\.jp-dlg-acts\{[^}]*margin-left:auto/.test(styleText) && !/\.jp-dlg-acts\{[^}]*right:-8px/.test(styleText),
-    '按钮组靠右对齐，但不再用负偏移（负偏移会让卡片多出 8px 横向溢出）',
+    /\.jp-dlg-acts\{[^}]*margin-left:auto/.test(styleText) && /\.jp-dlg-acts\{[^}]*right:-8px/.test(styleText),
+    '按钮组靠右并往右上偏一点（头部不在滚动区里，不会撑出横向滚动条）',
   );
-  check(!/\.jp-dlg-head > \.jp-dlg-title ~ \.jp-dlg-acts\{top:-6px\}/.test(styleText), '不再把按钮组往上提 6px');
+  check(/\.jp-dlg-head > \.jp-dlg-title ~ \.jp-dlg-acts\{top:-6px\}/.test(styleText), '有标题时按钮组再往上提 6px');
   check(!document.querySelector('.jp-dlg ul'), '20 默认收起，要点不显示');
 
   await click(document.querySelector('.jp-dlg-copy'));
@@ -1668,34 +1672,58 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   await flush(80);
   check(T.peek().prefs.keepCount === 6, '26b 条数加回 6', T.peek().prefs.keepCount);
 
-  /* 28 摘要卡片：固定宽高 + 四角拖动 + 记住 */
+  /* 28 摘要卡片：固定宽高 + 四条边拖动 + 记住（折叠状态不许拖） */
   T.put({ dialog: null, seatId: 'sess-z', recaps: {}, pinnedUntil: Date.now() + 60_000, dismissedAt: 0, closedAt: 0 });
   setPrefs({ cardW: 0, cardH: 0 });
   T.putRecap('sess-z', { at: 1000, title: '会话 Z', line: 'Z 的摘要', points: ['要点一'] });
   await flush(80);
-  check(document.querySelectorAll('.jp-dlg-grip').length === 8, '28 摘要卡片四角四边都有拖动把手', document.querySelectorAll('.jp-dlg-grip').length);
+  check(document.querySelectorAll('.jp-dlg-grip').length === 0, '28 折叠状态没有拖动把手', document.querySelectorAll('.jp-dlg-grip').length);
+  await click(document.querySelector('.jp-dlg'));
+  await flush(80);
+  check(document.querySelectorAll('.jp-dlg-grip').length === 4, '28 展开后四条边都能拖', document.querySelectorAll('.jp-dlg-grip').length);
   check(
-    ['n', 'e', 's', 'w', 'nw', 'ne', 'sw', 'se'].every((d) => Boolean(document.querySelector('[data-jp-grip="' + d + '"]'))),
-    '28 四个角和四条边都能拖',
+    ['n', 'e', 's', 'w'].every((d) => Boolean(document.querySelector('[data-jp-grip="' + d + '"]'))) &&
+      !document.querySelector('[data-jp-grip="se"]'),
+    '28 只有四条边，没有四角（角上的判定容易误触）',
   );
-  const gripSe = document.querySelector('.jp-dlg-grip-se');
-  gripSe.dispatchEvent(new win.MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 100, clientY: 100 }));
+  const gripE = document.querySelector('.jp-dlg-grip-e');
+  gripE.dispatchEvent(new win.MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 100, clientY: 100 }));
   await flush(20);
-  window.dispatchEvent(new win.MouseEvent('pointermove', { bubbles: true, clientX: 190, clientY: 150 }));
+  window.dispatchEvent(new win.MouseEvent('pointermove', { bubbles: true, clientX: 190, clientY: 100 }));
   await flush(20);
-  window.dispatchEvent(new win.MouseEvent('pointerup', { bubbles: true, clientX: 190, clientY: 150 }));
+  window.dispatchEvent(new win.MouseEvent('pointerup', { bubbles: true, clientX: 190, clientY: 100 }));
   await flush(60);
-  check(T.peek().prefs.cardW > 0 && T.peek().prefs.cardH > 0, '28 拖动后记住了宽高', JSON.stringify({ w: T.peek().prefs.cardW, h: T.peek().prefs.cardH }));
+  check(T.peek().prefs.cardW > 0, '28 拖右边记住宽度', T.peek().prefs.cardW);
+  check(T.peek().prefs.cardH === 0, '28 只拖边不顺手改高度', T.peek().prefs.cardH);
+  const gripS = document.querySelector('.jp-dlg-grip-s');
+  gripS.dispatchEvent(new win.MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 100, clientY: 100 }));
+  await flush(20);
+  window.dispatchEvent(new win.MouseEvent('pointermove', { bubbles: true, clientX: 100, clientY: 170 }));
+  await flush(20);
+  window.dispatchEvent(new win.MouseEvent('pointerup', { bubbles: true, clientX: 100, clientY: 170 }));
+  await flush(60);
+  check(T.peek().prefs.cardH > 0, '28 拖下边记住高度', T.peek().prefs.cardH);
   const sized = document.querySelector('.jp-dlg');
   check(/width:\s*\d+px/.test(sized.getAttribute('style') || ''), '28 卡片按记住的宽度渲染', sized.getAttribute('style'));
-  check(/max-height:\s*\d+px/.test(sized.getAttribute('style') || ''), '28 高度用 max-height（折叠时卡片跟着变矮）', sized.getAttribute('style'));
-  check(!/(^|;)\s*height:\s*\d+px/.test(sized.getAttribute('style') || ''), '28 不再把高度写死（否则折叠后高度不变）', sized.getAttribute('style'));
-  check(Boolean(document.querySelector('.jp-dlg-body')), '28 内容有独立滚动容器（改高度不会把标题顶出去）');
+  check(/height:\s*\d+px/.test(sized.getAttribute('style') || ''), '28 展开时用真实高度（可以一直拖高）', sized.getAttribute('style'));
+  check(!/max-height/.test(sized.getAttribute('style') || ''), '28 不再用 max-height（否则拖高了看不出变化）', sized.getAttribute('style'));
+  check(Boolean(document.querySelector('.jp-dlg-body')), '28 正文有独立滚动容器');
   check(
     Boolean(document.querySelector('.jp-dlg-body')) && getComputedStyle(document.querySelector('.jp-dlg-body')).overflowX === 'hidden',
     '28 卡片里没有横向滚动条',
     document.querySelector('.jp-dlg-body') && getComputedStyle(document.querySelector('.jp-dlg-body')).overflowX,
   );
+  /* 拖过之后不触发折叠 */
+  const openBefore = Boolean(document.querySelector('.jp-dlg ul'));
+  const gripE2 = document.querySelector('.jp-dlg-grip-e');
+  gripE2.dispatchEvent(new win.MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 100, clientY: 100 }));
+  await flush(20);
+  window.dispatchEvent(new win.MouseEvent('pointermove', { bubbles: true, clientX: 140, clientY: 100 }));
+  window.dispatchEvent(new win.MouseEvent('pointerup', { bubbles: true, clientX: 140, clientY: 100 }));
+  await flush(60);
+  document.querySelector('.jp-dlg').dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+  await flush(60);
+  check(Boolean(document.querySelector('.jp-dlg ul')) === openBefore, '28 拖动后松手不会误触成折叠/展开', openBefore);
   /* 提醒卡片不给把手 */
   T.put({ dialog: { title: '会话 Z', line: '有 1 个待审批', points: [], at: Date.now(), kind: 'alert' } });
   await flush(80);
