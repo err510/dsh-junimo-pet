@@ -1298,7 +1298,8 @@ window.__ModuleLoader__.load({
 .jp-dlg{position:fixed;z-index:6;width:max-content;max-width:260px;padding:7px 11px 8px;background:#fdf3d8;border:2px solid #7a4a21;box-shadow:inset 0 0 0 2px #e8c98f,3px 3px 0 rgba(24,34,14,.25);color:#3a2418;font-family:'JunimoPixel',ui-monospace,SFMono-Regular,Menlo,"PingFang SC",monospace;font-weight:400;line-height:1.5;text-align:left;pointer-events:auto;cursor:pointer;-webkit-font-smoothing:none;animation:jp-fade .16s steps(2,end)}
 .jp-dlg-hidden{visibility:hidden}
 .jp-dlg-head{display:flex;align-items:center;gap:6px;margin-bottom:2px}
-.jp-dlg-acts{flex:0 0 auto;display:flex;align-items:center;gap:2px;height:16px;margin-left:auto}
+.jp-dlg-acts{flex:0 0 auto;display:flex;align-items:center;gap:2px;height:16px;margin-left:auto;position:relative;right:-8px}
+.jp-dlg-title+.jp-dlg-acts{top:-6px}
 .jp-dlg-x,.jp-dlg-copy{width:16px;height:16px;padding:0;border:0;background:#e8c98f;color:#5c3a18;font:inherit;line-height:15px;text-align:center;cursor:pointer;pointer-events:auto;display:flex;align-items:center;justify-content:center}
 .jp-dlg-x:hover,.jp-dlg-copy:hover{background:#d3a967}
 .jp-dlg-copy-done{background:#c3dc94;color:#33501a}
