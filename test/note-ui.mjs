@@ -1375,21 +1375,6 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   check(css.includes('-webkit-app-region:no-drag!important'), '挂载点用 !important 抢回 app-region');
   check(css.includes('data-dsh-junimo-pet-overlay'), '抢回 app-region 的规则限定在我们的挂载点上');
 
-  /* Alt+Shift+J：宠物回角落，便签回默认位置 */
-  let resetFired = 0;
-  const onReset = () => {
-    resetFired += 1;
-  };
-  window.addEventListener('junimo-pet:reset-layout', onReset);
-  window.__junimoTestHooks.put({ prefs: Object.assign({}, window.__junimoTestHooks.peek().prefs, { x: 240, y: 12 }) });
-  await flush(60);
-  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'j', altKey: true, shiftKey: true, bubbles: true }));
-  await flush(120);
-  const after = window.__junimoTestHooks.peek().prefs;
-  check(after.x === null && after.y === null, 'Alt+Shift+J 让宠物回到默认角落', after.x + ',' + after.y);
-  check(resetFired === 1, 'Alt+Shift+J 同时通知便签复位', String(resetFired));
-  window.removeEventListener('junimo-pet:reset-layout', onReset);
-
   /* 拖完自愈：中心点被别的元素盖住时自动往下挪 */
   const realFromPoint = document.elementFromPoint;
   try {

@@ -1799,24 +1799,6 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
         const showEmote = (id, options) => emoter.show(id, options);
 
         React.useEffect(() => {
-          const onRescue = (event) => {
-            if (!event.altKey || !event.shiftKey || event.metaKey || event.ctrlKey) return;
-            if (String(event.key).toLowerCase() !== 'j') return;
-            event.preventDefault();
-            event.stopPropagation();
-            /* 宠物回到右下角、便签回到默认位置 */
-            patchPrefs({ x: null, y: null });
-            try {
-              window.dispatchEvent(new CustomEvent('junimo-pet:reset-layout'));
-            } catch (error) {
-              /* ignore */
-            }
-          };
-          window.addEventListener('keydown', onRescue, true);
-          return () => window.removeEventListener('keydown', onRescue, true);
-        }, []);
-
-        React.useEffect(() => {
           const stop = () => {
             drag.current = null;
           };
@@ -2699,16 +2681,6 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
 
       noteRef.current = note;
 
-      /* 救急：宠物/便签被拖到窗口拖动区里点不到时，Alt+Shift+J 让两者都回到默认位置 */
-      React.useEffect(() => {
-        const onReset = () => {
-          const next = Object.assign({}, noteRef.current, { layout: Object.assign({}, NOTE_DEFAULT) });
-          saveNote(next);
-          setNote(next);
-        };
-        window.addEventListener('junimo-pet:reset-layout', onReset);
-        return () => window.removeEventListener('junimo-pet:reset-layout', onReset);
-      }, []);
       const layout = note.layout;
 
       const update = (patch) => {
