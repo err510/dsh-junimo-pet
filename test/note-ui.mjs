@@ -1626,6 +1626,24 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   check(T.peek().traceAskAt > 0, '27 重试后回到等待中', T.peek().traceAskAt);
   T.stopRecap();
   await flush(120);
+
+  /* 27b 正常返回：摘要要真的落到卡片上 */
+  globalThis.fetch = (url, init) => {
+    const target = String(url);
+    if (target.indexOf('/summary') >= 0) {
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true, line: '这是新摘要', points: ['要点甲'] }) });
+    }
+    return realFetch(url, init);
+  };
+  T.put({ seatId: 'sess-s', recaps: {}, dialog: null, pinnedUntil: Date.now() + 60_000, dismissedAt: 0, closedAt: 0 });
+  await flush(60);
+  T.askRecap('sess-s', '会话 S');
+  await flush(200);
+  const bagS = T.peek().recaps['sess-s'];
+  check(Boolean(bagS && bagS.list.length), '27b 摘要落进会话了', JSON.stringify(bagS));
+  check(bagS && bagS.list[0].line === '这是新摘要', '27b 存的是这次返回的摘要', bagS && bagS.list[0].line);
+  check(document.querySelector('.jp-dlg-line') && document.querySelector('.jp-dlg-line').textContent === '这是新摘要', '27b 卡片上显示新摘要', document.querySelector('.jp-dlg-line') && document.querySelector('.jp-dlg-line').textContent);
+  check(T.peek().traceAskAt === 0, '27b 成功后不再显示等待中', T.peek().traceAskAt);
   globalThis.fetch = realFetch;
   T.put({ dialog: null, traceAskAt: 0, recapError: null });
 }

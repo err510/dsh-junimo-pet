@@ -4049,7 +4049,13 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
           /* a newer turn wins: never show a stale recap */
           if (!recap || askedAt < lastRecapAt) return;
           lastRecapAt = askedAt;
-          const who = label(() => (watcher && watcher.labelOf ? watcher.labelOf(asked) : ''));
+          /* 会话名从会话列表来，拿不到就不显示；这里不能依赖别处的闭包 */
+          let who = '';
+          try {
+            who = watcher && typeof watcher.labelOf === 'function' && asked != null ? String(watcher.labelOf(asked) || '') : '';
+          } catch (error) {
+            who = '';
+          }
           const sessionKey = String(asked == null ? '' : asked);
           const before = store.get();
           store.set({
