@@ -1297,12 +1297,13 @@ window.__ModuleLoader__.load({
 .jp-menu .jp-menu-label{padding:6px 7px 1px;color:#5c7040;font-weight:500}
 .jp-dlg{position:fixed;z-index:6;width:max-content;max-width:260px;padding:7px 11px 8px;background:#fdf3d8;border:2px solid #7a4a21;box-shadow:inset 0 0 0 2px #e8c98f,3px 3px 0 rgba(24,34,14,.25);color:#3a2418;font-family:'JunimoPixel',ui-monospace,SFMono-Regular,Menlo,"PingFang SC",monospace;font-weight:400;line-height:1.5;text-align:left;pointer-events:auto;cursor:pointer;-webkit-font-smoothing:none;animation:jp-fade .16s steps(2,end)}
 .jp-dlg-hidden{visibility:hidden}
-.jp-dlg-acts{display:flex;justify-content:flex-end;align-items:center;gap:2px;height:16px;margin:0 0 3px}
+.jp-dlg-head{display:flex;align-items:center;gap:6px;margin-bottom:2px}
+.jp-dlg-acts{flex:0 0 auto;display:flex;align-items:center;gap:2px;height:16px;margin-left:auto}
 .jp-dlg-x,.jp-dlg-copy{width:16px;height:16px;padding:0;border:0;background:#e8c98f;color:#5c3a18;font:inherit;line-height:15px;text-align:center;cursor:pointer;pointer-events:auto;display:flex;align-items:center;justify-content:center}
 .jp-dlg-x:hover,.jp-dlg-copy:hover{background:#d3a967}
 .jp-dlg-copy-done{background:#c3dc94;color:#33501a}
 
-.jp-dlg-title{font-weight:600;color:#5c3a18;margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.jp-dlg-title{flex:1 1 auto;min-width:0;font-weight:600;color:#5c3a18;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .jp-dlg-line{white-space:normal;word-break:break-word}
 .jp-dlg ul{margin:5px 0 0;padding:0;list-style:none}
 .jp-dlg li{margin:1px 0;padding-left:10px;text-indent:-10px}
@@ -1401,10 +1402,14 @@ window.__ModuleLoader__.load({
             onToggle();
           },
         },
-        /* 按钮单独一行：标题、摘要、要点都不用给它们让位 */
+        /* 按钮和标题同一行：只挤占标题的宽度，摘要和要点照样满铺 */
         h(
           'div',
-          { className: 'jp-dlg-acts' },
+          { className: 'jp-dlg-head' },
+          title ? h('div', { className: 'jp-dlg-title' }, title) : null,
+          h(
+            'div',
+            { className: 'jp-dlg-acts' },
           canCopy
             ? h(
                 'button',
@@ -1454,11 +1459,11 @@ window.__ModuleLoader__.load({
                     ),
               )
             : null,
-          h(
-            'button',
-            {
-              type: 'button',
-              className: 'jp-dlg-x',
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'jp-dlg-x',
               'data-jp-close': '',
               'aria-label': '关闭',
               /* stop both the click and the pointerdown: the latter would
@@ -1469,10 +1474,10 @@ window.__ModuleLoader__.load({
                 onClose();
               },
             },
-            '×',
+              '×',
+            ),
           ),
         ),
-        title ? h('div', { className: 'jp-dlg-title' }, title) : null,
         h('div', { className: 'jp-dlg-line' }, line),
         open && items.length ? h('ul', null, items.map((p, i) => h('li', { key: i }, p))) : null,
       );

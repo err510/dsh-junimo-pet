@@ -1270,15 +1270,25 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   check(Boolean(card), '20 摘要卡片渲染出来了');
   check(Boolean(card && card.className.includes('jp-dlg-has-copy')), '摘要有复制按钮的排版类', card ? card.className : '');
   check(Boolean(document.querySelector('.jp-dlg-copy')), '摘要卡片上有复制按钮');
-  /* 按钮单独一行：卡片第一个孩子是 .jp-dlg-acts，里面是复制 + 关闭 */
-  const acts = card && card.firstElementChild;
-  check(Boolean(acts && acts.className.includes('jp-dlg-acts')), '按钮排在单独一行（卡片第一个孩子）', acts ? acts.className : 'none');
+  /* 按钮和标题同一行：卡片第一个孩子是 .jp-dlg-head，里面是标题 + 按钮组 */
+  const head = card && card.firstElementChild;
+  const acts = head && head.querySelector('.jp-dlg-acts');
+  check(Boolean(head && head.className.includes('jp-dlg-head')), '第一行是「标题 + 按钮」那一行', head ? head.className : 'none');
+  check(Boolean(head && head.querySelector('.jp-dlg-title')), '标题和按钮在同一行', head ? head.textContent : 'none');
   check(
     Boolean(acts) && acts.children.length === 2 && acts.children[0].className.includes('jp-dlg-copy') && acts.children[1].className.includes('jp-dlg-x'),
-    '这一行是「复制、关闭」两个按钮',
+    '按钮组里是「复制、关闭」',
     acts ? [...acts.children].map((b) => b.className).join(' | ') : 'none',
   );
-  check(!document.querySelector('.jp-dlg-no-title'), '不再有「正文让位」的排版类');
+  check(
+    Boolean(card) && card.children[1] && card.children[1].className.includes('jp-dlg-line'),
+    '摘要不在那一行里（它是下一个兄弟节点）',
+    card && card.children[1] ? card.children[1].className : 'none',
+  );
+  const styleText = [...document.querySelectorAll('style')].map((el) => el.textContent || '').join('\n');
+  check(/\.jp-dlg-title\{[^}]*flex:1 1 auto/.test(styleText) && /\.jp-dlg-title\{[^}]*min-width:0/.test(styleText), '标题可收缩（flex:1 + min-width:0），省略号才出得来');
+  check(!/\.jp-dlg-line\{[^}]*padding-right/.test(styleText), '摘要不再为按钮留右侧内边距');
+  check(!/\.jp-dlg-no-title/.test(styleText), '不再有「正文让位」的补丁类');
   check(!document.querySelector('.jp-dlg ul'), '20 默认收起，要点不显示');
 
   await click(document.querySelector('.jp-dlg-copy'));
@@ -1304,12 +1314,14 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   check(Boolean(cardNow()), '20 提醒卡片渲染出来了');
   check(!document.querySelector('.jp-dlg-copy'), '提醒卡片没有复制按钮');
   check(!cardNow().className.includes('jp-dlg-has-copy'), '提醒卡片没有复制按钮的排版类');
-  const alertActs = cardNow().firstElementChild;
+  const alertHead = cardNow().firstElementChild;
+  const alertActs = alertHead && alertHead.querySelector('.jp-dlg-acts');
   check(
-    Boolean(alertActs) && alertActs.className.includes('jp-dlg-acts') && alertActs.children.length === 1 && alertActs.children[0].className.includes('jp-dlg-x'),
-    '提醒卡片那一行只有关闭按钮',
-    alertActs ? alertActs.className + ' / ' + alertActs.children.length : 'none',
+    Boolean(alertActs) && alertActs.children.length === 1 && alertActs.children[0].className.includes('jp-dlg-x'),
+    '提醒卡片按钮组里只有关闭',
+    alertActs ? alertActs.children.length : 'none',
   );
+  check(Boolean(alertHead && alertHead.querySelector('.jp-dlg-title')), '提醒卡片的标题也在这一行');
 
   /* 有没有标题，文字都不再为按钮让位（按钮在单独一行） */
   hooks.put({
@@ -1319,8 +1331,10 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   await flush(120);
   const withTitle = document.querySelector('.jp-dlg');
   check(
-    Boolean(withTitle.querySelector('.jp-dlg-acts .jp-dlg-copy')) && Boolean(withTitle.querySelector('.jp-dlg-title')) && Boolean(withTitle.querySelector('.jp-dlg-line')),
-    '有标题时：按钮一行，标题和正文各自成行',
+    Boolean(withTitle.querySelector('.jp-dlg-head .jp-dlg-title')) &&
+      Boolean(withTitle.querySelector('.jp-dlg-head .jp-dlg-acts .jp-dlg-copy')) &&
+      Boolean(withTitle.querySelector('.jp-dlg-line')),
+    '有标题时：标题和按钮同一行，正文在下一行',
     withTitle.className,
   );
 
@@ -1331,8 +1345,10 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   await flush(120);
   const noTitle = document.querySelector('.jp-dlg');
   check(
-    Boolean(noTitle.querySelector('.jp-dlg-acts .jp-dlg-copy')) && !noTitle.querySelector('.jp-dlg-title') && Boolean(noTitle.querySelector('.jp-dlg-line')),
-    '没标题时：按钮一行，正文直接跟在下面',
+    Boolean(noTitle.querySelector('.jp-dlg-head .jp-dlg-acts .jp-dlg-copy')) &&
+      !noTitle.querySelector('.jp-dlg-title') &&
+      Boolean(noTitle.querySelector('.jp-dlg-line')),
+    '没标题时：按钮独占那一行，正文跟在下面（也不缩进）',
     noTitle.className,
   );
 
