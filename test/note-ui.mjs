@@ -1471,14 +1471,14 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   const saved = JSON.parse(window.localStorage.getItem('dsh-junimo-pet:recaps') || '{}');
   check(Boolean(saved['sess-a'] && saved['sess-a'].list.length), '24 摘要落盘了', JSON.stringify(Object.keys(saved)));
   const seeded = {};
-  for (let s2 = 0; s2 < 14; s2 += 1) {
+  for (let s2 = 0; s2 < 52; s2 += 1) {
     seeded['session-' + s2] = { list: Array.from({ length: 9 }, (_x, i) => ({ at: 1000 + s2 * 10 + i, line: 'L' + s2 + '-' + i, points: [] })), seenAt: 0 };
   }
   window.localStorage.setItem('dsh-junimo-pet:recaps', JSON.stringify(seeded));
   const loaded = T.loadStoredRecaps();
   check(Object.keys(loaded).every((id) => loaded[id].list.length === 6), '24 读回来时每个会话最多 6 条', JSON.stringify(Object.values(loaded).map((b) => b.list.length)));
-  check(Object.keys(loaded).length === 12, '24 读回来时最多 12 个会话', Object.keys(loaded).length);
-  check(!loaded['session-0'] && !loaded['session-1'], '24 读回来时丢掉最旧的会话', Object.keys(loaded).join(','));
+  check(Object.keys(loaded).length === 50, '24 读回来时最多 50 个会话', Object.keys(loaded).length);
+  check(!loaded['session-0'] && !loaded['session-1'] && Boolean(loaded['session-51']), '24 读回来时丢掉最旧的会话', Object.keys(loaded).length);
   window.localStorage.setItem('dsh-junimo-pet:recaps', JSON.stringify(saved));
 
   T.put({ dialog: null });
@@ -1584,7 +1584,8 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   check(Boolean(document.querySelector('[data-jp-keep-up]')) && Boolean(document.querySelector('[data-jp-keep-down]')), '26 打开时能看到「保留条数」和步进器');
   await click(keepRow);
   await flush(60);
-  check(T.peek().recaps['sess-k'].list.length === 1, '26 关掉保留后立刻只剩一条', T.peek().recaps['sess-k'].list.length);
+  check(T.peek().recaps['sess-k'].list.length === 3, '26 关掉保留不会立刻删掉旧摘要（等重启）', T.peek().recaps['sess-k'].list.length);
+  check(T.loadStoredRecaps()['sess-k'].list.length === 1, '26 重启读回时才裁到一条', T.loadStoredRecaps()['sess-k'].list.length);
   check(!document.querySelector('[data-jp-keep-up]'), '26 关掉保留后步进器消失');
   setPrefs({ keep: true, keepCount: 6 });
 
@@ -1661,7 +1662,8 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   await click(keepDown);
   await flush(80);
   check(T.peek().prefs.keepCount === 5, '26b 条数减到 5', T.peek().prefs.keepCount);
-  check(T.peek().recaps['sess-t'].list.length === 5, '26b 立刻裁掉多出来的一条（不用重启）', T.peek().recaps['sess-t'].list.length);
+  check(T.peek().recaps['sess-t'].list.length === 6, '26b 改条数不立刻删旧摘要', T.peek().recaps['sess-t'].list.length);
+  check(T.loadStoredRecaps()['sess-t'].list.length === 5, '26b 重启读回时按新条数裁到 5', T.loadStoredRecaps()['sess-t'].list.length);
   await click(document.querySelector('[data-jp-keep-up]'));
   await flush(80);
   check(T.peek().prefs.keepCount === 6, '26b 条数加回 6', T.peek().prefs.keepCount);
@@ -1671,7 +1673,11 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   setPrefs({ cardW: 0, cardH: 0 });
   T.putRecap('sess-z', { at: 1000, title: '会话 Z', line: 'Z 的摘要', points: ['要点一'] });
   await flush(80);
-  check(document.querySelectorAll('.jp-dlg-grip').length === 4, '28 摘要卡片四角都有拖动把手', document.querySelectorAll('.jp-dlg-grip').length);
+  check(document.querySelectorAll('.jp-dlg-grip').length === 8, '28 摘要卡片四角四边都有拖动把手', document.querySelectorAll('.jp-dlg-grip').length);
+  check(
+    ['n', 'e', 's', 'w', 'nw', 'ne', 'sw', 'se'].every((d) => Boolean(document.querySelector('[data-jp-grip="' + d + '"]'))),
+    '28 四个角和四条边都能拖',
+  );
   const gripSe = document.querySelector('.jp-dlg-grip-se');
   gripSe.dispatchEvent(new win.MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 100, clientY: 100 }));
   await flush(20);
@@ -1682,8 +1688,14 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   check(T.peek().prefs.cardW > 0 && T.peek().prefs.cardH > 0, '28 拖动后记住了宽高', JSON.stringify({ w: T.peek().prefs.cardW, h: T.peek().prefs.cardH }));
   const sized = document.querySelector('.jp-dlg');
   check(/width:\s*\d+px/.test(sized.getAttribute('style') || ''), '28 卡片按记住的宽度渲染', sized.getAttribute('style'));
-  check(/height:\s*\d+px/.test(sized.getAttribute('style') || ''), '28 卡片按记住的高度渲染', sized.getAttribute('style'));
+  check(/max-height:\s*\d+px/.test(sized.getAttribute('style') || ''), '28 高度用 max-height（折叠时卡片跟着变矮）', sized.getAttribute('style'));
+  check(!/(^|;)\s*height:\s*\d+px/.test(sized.getAttribute('style') || ''), '28 不再把高度写死（否则折叠后高度不变）', sized.getAttribute('style'));
   check(Boolean(document.querySelector('.jp-dlg-body')), '28 内容有独立滚动容器（改高度不会把标题顶出去）');
+  check(
+    Boolean(document.querySelector('.jp-dlg-body')) && getComputedStyle(document.querySelector('.jp-dlg-body')).overflowX === 'hidden',
+    '28 卡片里没有横向滚动条',
+    document.querySelector('.jp-dlg-body') && getComputedStyle(document.querySelector('.jp-dlg-body')).overflowX,
+  );
   /* 提醒卡片不给把手 */
   T.put({ dialog: { title: '会话 Z', line: '有 1 个待审批', points: [], at: Date.now(), kind: 'alert' } });
   await flush(80);

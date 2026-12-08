@@ -596,14 +596,33 @@ export function createJunimoHost(ctx, config) {
     return seq;
   };
 
+  /* 会话标题：浏览器的会话列表字段各家不一样，宿主这边再兜一层 */
+  const sessionTitleOf = async (sessionId) => {
+    const sessions = ctx.get('sessions');
+    if (!sessions || typeof sessions.get !== 'function') return '';
+    const variants = sessionIdVariants(sessionId);
+    for (const id of variants) {
+      try {
+        const session = await sessions.get(id);
+        if (!session) continue;
+        const name = session.title || session.displayTitle || session.name || '';
+        if (name) return String(name);
+      } catch (error) {
+        /* try the next shape */
+      }
+    }
+    return '';
+  };
+
   const summarize = async (route, sessionId, hintTitle) => {
+    const title = hintTitle || (await sessionTitleOf(sessionId));
     const turns = await readSessionTurns(ctx, sessionId);
     const excerpt = excerptOf(turns);
     if (!excerpt) {
-      return { ok: false, reason: 'no-transcript', line: '', points: [] };
+      return { ok: false, reason: 'no-transcript', line: '', points: [], title };
     }
     const prompt = [
-      hintTitle ? `会话标题：${hintTitle}` : '',
+      title ? `会话标题：${title}` : '',
       '最近的对话（从旧到新）：',
       excerpt,
       '',
@@ -621,8 +640,8 @@ export function createJunimoHost(ctx, config) {
       timeoutMs: 120_000,
     });
     const parsed = parseSummary(raw);
-    if (!parsed) return { ok: false, reason: 'unparsed', line: '', points: [] };
-    return { ok: true, line: parsed.line, points: parsed.points };
+    if (!parsed) return { ok: false, reason: 'unparsed', line: '', points: [], title };
+    return { ok: true, line: parsed.line, points: parsed.points, title };
   };
 
   /* one model call: free-form text in, todos + notes out */

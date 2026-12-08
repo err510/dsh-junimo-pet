@@ -826,7 +826,7 @@ window.__ModuleLoader__.load({
           cardW: typeof parsed.cardW === 'number' && parsed.cardW >= 180 && parsed.cardW <= 560 ? Math.round(parsed.cardW) : 0,
           cardH: typeof parsed.cardH === 'number' && parsed.cardH >= 56 && parsed.cardH <= 520 ? Math.round(parsed.cardH) : 0,
           keep: parsed.keep === true,
-          keepCount: typeof parsed.keepCount === 'number' && parsed.keepCount >= 2 && parsed.keepCount <= 10 ? Math.round(parsed.keepCount) : base.keepCount,
+          keepCount: typeof parsed.keepCount === 'number' && parsed.keepCount >= 2 && parsed.keepCount <= 20 ? Math.round(parsed.keepCount) : base.keepCount,
           aiProvider: typeof parsed.aiProvider === 'string' ? parsed.aiProvider : '',
           aiModel: typeof parsed.aiModel === 'string' ? parsed.aiModel : '',
         };
@@ -954,7 +954,7 @@ window.__ModuleLoader__.load({
      *     and the one before it is not lost either.
      * ------------------------------------------------------------------ */
     const RECAP_KEEP = 6;      /* per session */
-    const RECAP_SESSIONS = 12; /* sessions remembered at once */
+    const RECAP_SESSIONS = 50; /* sessions remembered at once */
     /* 摘要要活过重启：存在 localStorage 里（12 个会话 × 6 条 ≈ 十几 KB） */
     const RECAP_KEY = 'dsh-junimo-pet:recaps';
 
@@ -1016,7 +1016,7 @@ window.__ModuleLoader__.load({
     function recapLimit(keep, keepCount) {
       if (!keep) return 1; /* 关着就只留最新的一条 */
       const n = Math.round(Number(keepCount));
-      return Math.max(2, Math.min(RECAP_SESSIONS, Number.isFinite(n) && n > 0 ? n : RECAP_KEEP));
+      return Math.max(2, Math.min(20, Number.isFinite(n) && n > 0 ? n : RECAP_KEEP));
     }
 
     function pushRecap(recaps, id, entry, keep, keepCount) {
@@ -1513,9 +1513,13 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
 .jp-dlg{position:fixed;z-index:6;width:max-content;max-width:260px;padding:7px 11px 8px;background:#fdf3d8;border:2px solid #7a4a21;box-shadow:inset 0 0 0 2px #e8c98f,3px 3px 0 rgba(24,34,14,.25);color:#3a2418;font-family:'JunimoPixel',ui-monospace,SFMono-Regular,Menlo,"PingFang SC",monospace;font-weight:400;line-height:1.5;text-align:left;pointer-events:auto;cursor:pointer;-webkit-font-smoothing:none;animation:jp-fade .16s steps(2,end)}
 .jp-dlg-hidden{visibility:hidden}
 .jp-dlg{display:flex;flex-direction:column}
-.jp-dlg-body{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}
+.jp-dlg-body{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain}
 .jp-dlg-grip{position:absolute;width:12px;height:12px;z-index:2;pointer-events:auto}
 .jp-dlg-grip:hover{background:rgba(122,74,33,.22)}
+.jp-dlg-grip-n{left:12px;right:12px;top:-2px;width:auto;height:7px;cursor:ns-resize}
+.jp-dlg-grip-s{left:12px;right:12px;bottom:-2px;width:auto;height:7px;cursor:ns-resize}
+.jp-dlg-grip-w{top:12px;bottom:12px;left:-2px;width:7px;height:auto;cursor:ew-resize}
+.jp-dlg-grip-e{top:12px;bottom:12px;right:-2px;width:7px;height:auto;cursor:ew-resize}
 .jp-dlg-grip-nw{left:0;top:0;cursor:nwse-resize}
 .jp-dlg-grip-ne{right:0;top:0;cursor:nesw-resize}
 .jp-dlg-grip-sw{left:0;bottom:0;cursor:nesw-resize}
@@ -1621,7 +1625,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
       const fixH = cardSize && cardSize.h > 0 ? cardSize.h : 0;
       const grips =
         kind === 'recap' && typeof onResizeStart === 'function'
-          ? ['nw', 'ne', 'sw', 'se'].map((dir) =>
+          ? ['n', 'e', 's', 'w', 'nw', 'ne', 'sw', 'se'].map((dir) =>
               h('span', {
                 key: 'g' + dir,
                 className: 'jp-dlg-grip jp-dlg-grip-' + dir,
@@ -1687,7 +1691,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
             { fontSize: fontPx + 'px' },
             style || {},
             fixW ? { width: fixW + 'px', maxWidth: 'none' } : null,
-            fixH ? { height: fixH + 'px' } : null,
+            fixH ? { maxHeight: fixH + 'px' } : null,
           ),
           onPointerDown: (e) => e.stopPropagation(),
           onClick: (e) => {
@@ -1866,7 +1870,11 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
         return postSummary(variants[index], title, provider, model, controller ? controller.signal : undefined).then((data) => {
           if (!data) return null;
           if (data.ok && data.line) {
-            return { line: String(data.line), points: Array.isArray(data.points) ? data.points : [] };
+            return {
+              line: String(data.line),
+              points: Array.isArray(data.points) ? data.points : [],
+              title: typeof data.title === 'string' ? data.title : '',
+            };
           }
           if (data.reason === 'no-transcript') return attempt(index + 1);
           /* the reason reaches the console only: the pet never talks about
@@ -2702,9 +2710,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                       const next = !store.get().prefs.keep;
                       patchPrefs({ keep: next });
                       /* 关掉就立刻裁到只剩最新一条，别留着看不见的旧摘要 */
-                      store.set({
-                        recaps: trimRecaps(store.get().recaps, next ? store.get().prefs.keepCount : 1),
-                      });
+                      /* 只改设置，不立刻裁剪：下次启动时按新设置裁（避免误点一下旧摘要就没了） */
                     },
                   },
                   h('span', null, copy.keep),
@@ -2726,9 +2732,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                             'aria-label': copy.keepCount + ' -',
                             disabled: prefs.keepCount <= 2,
                             onClick: () => {
-                              const next = Math.max(2, store.get().prefs.keepCount - 1);
-                              patchPrefs({ keepCount: next });
-                              store.set({ recaps: trimRecaps(store.get().recaps, next) });
+                              patchPrefs({ keepCount: Math.max(2, store.get().prefs.keepCount - 1) });
                             },
                           },
                           '−',
@@ -2740,11 +2744,9 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                             type: 'button',
                             'data-jp-keep-up': '',
                             'aria-label': copy.keepCount + ' +',
-                            disabled: prefs.keepCount >= 10,
+                            disabled: prefs.keepCount >= 20,
                             onClick: () => {
-                              const next = Math.min(10, store.get().prefs.keepCount + 1);
-                              patchPrefs({ keepCount: next });
-                              store.set({ recaps: trimRecaps(store.get().recaps, next) });
+                              patchPrefs({ keepCount: Math.min(20, store.get().prefs.keepCount + 1) });
                             },
                           },
                           '+',
@@ -4168,13 +4170,17 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
           /* a newer turn wins: never show a stale recap */
           if (!recap || askedAt < lastRecapAt) return;
           lastRecapAt = askedAt;
-          /* 会话名从会话列表来，拿不到就不显示；这里不能依赖别处的闭包 */
+          /* 会话名：宿主给的优先，其次会话列表，最后才是 id 前缀 */
           let who = '';
           try {
             who = watcher && typeof watcher.labelOf === 'function' && asked != null ? String(watcher.labelOf(asked) || '') : '';
           } catch (error) {
             who = '';
           }
+          /* 依次兜底：宿主给的 → 会话列表 → done 事件自带的 → id 前缀 */
+          if (recap.title && String(recap.title).trim()) who = String(recap.title).trim();
+          else if (!who && title && String(title).trim()) who = String(title).trim().slice(0, 24);
+          else if (!who) who = String(asked == null ? '' : asked).replace(/^session-/, '').slice(0, 8);
           const sessionKey = String(asked == null ? '' : asked);
           const before = store.get();
           store.set({
