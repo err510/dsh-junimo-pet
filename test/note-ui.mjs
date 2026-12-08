@@ -1258,12 +1258,9 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   });
 
   const base = Date.now();
-  hooks.put({
-    dialog: { title: '会话 A', line: '测试全过了', points: ['P1', 'P2'], at: base, kind: 'recap' },
-    pinnedUntil: base + 60_000,
-    dismissedAt: 0,
-    closedAt: 0,
-  });
+  hooks.put({ seatId: 'sess-a', recaps: {}, dialog: null });
+  hooks.putRecap('sess-a', { at: base, title: '会话 A', line: '测试全过了', points: ['P1', 'P2'] });
+  hooks.put({ pinnedUntil: base + 60_000, dismissedAt: 0, closedAt: 0 });
   await flush(150);
 
   const card = cardNow();
@@ -1330,10 +1327,8 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   check(Boolean(alertHead && alertHead.querySelector('.jp-dlg-title')), '提醒卡片的标题也在这一行');
 
   /* 有没有标题，文字都不再为按钮让位（按钮在单独一行） */
-  hooks.put({
-    dialog: { title: '会话 D', line: '一句话摘要', points: ['要点'], at: Date.now(), kind: 'recap' },
-    pinnedUntil: Date.now() + 60_000,
-  });
+  hooks.put({ seatId: 'sess-d', recaps: {}, dialog: null, pinnedUntil: Date.now() + 60_000 });
+  hooks.putRecap('sess-d', { at: Date.now(), title: '会话 D', line: '一句话摘要', points: ['要点'] });
   await flush(120);
   const withTitle = document.querySelector('.jp-dlg');
   check(
@@ -1344,10 +1339,8 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
     withTitle.className,
   );
 
-  hooks.put({
-    dialog: { title: '', line: '没有会话名的一句话摘要', points: [], at: Date.now(), kind: 'recap' },
-    pinnedUntil: Date.now() + 60_000,
-  });
+  hooks.put({ seatId: 'sess-e', recaps: {}, dialog: null, pinnedUntil: Date.now() + 60_000 });
+  hooks.putRecap('sess-e', { at: Date.now(), title: '', line: '没有会话名的一句话摘要', points: [] });
   await flush(120);
   const noTitle = document.querySelector('.jp-dlg');
   check(
@@ -1363,7 +1356,7 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   await flush(150);
   check(!document.querySelector('.jp-dlg-copy'), '表情卡片没有复制按钮');
 
-  hooks.put({ dialog: null });
+  hooks.put({ dialog: null, recaps: {}, seatId: null });
   await flush(100);
   check(!cardNow(), '20 卡片收掉');
 }
@@ -1403,6 +1396,78 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'j', altKey: true, bubbles: true }));
   await flush(80);
   check(window.__junimoTestHooks.peek().prefs.x === 240, 'Alt+J 不触发复位');
+}
+
+/* 22. 摘要记忆：同一个会话往回翻 */
+{
+  const T = window.__junimoTestHooks;
+  T.put({ seatId: 'sess-m', recaps: {}, dialog: null, pinnedUntil: Date.now() + 60_000, dismissedAt: 0, closedAt: 0 });
+  T.putRecap('sess-m', { at: 1000, title: '会话 M', line: '第一轮摘要', points: [] });
+  T.putRecap('sess-m', { at: 2000, title: '会话 M', line: '第二轮摘要', points: ['要点甲'] });
+  await flush(150);
+  const line = () => (document.querySelector('.jp-dlg-line') || {}).textContent;
+  check(line() === '第二轮摘要', '22 新摘要显示在最上面', line());
+  check(Boolean(document.querySelector('.jp-dlg-pager')), '22 有两条时出现翻页');
+  check((document.querySelector('.jp-dlg-count') || {}).textContent === '1/2', '22 计数是 1/2');
+  check(document.querySelector('[data-jp-prev]').disabled === false, '22 可以往前翻');
+  check(document.querySelector('[data-jp-next]').disabled === true, '22 已经在最新，往后翻是灰的');
+
+  await click(document.querySelector('[data-jp-prev]'));
+  await flush(150);
+  check(line() === '第一轮摘要', '22 往前翻看到上一轮摘要', line());
+  check((document.querySelector('.jp-dlg-count') || {}).textContent === '2/2', '22 计数变 2/2');
+  check(!document.querySelector('.jp-dlg ul'), '22 翻页不会把卡片展开');
+
+  await click(document.querySelector('[data-jp-next]'));
+  await flush(150);
+  check(line() === '第二轮摘要', '22 再翻回来');
+
+  /* 上限：每个会话最多留 6 条 */
+  for (let i = 3; i <= 10; i += 1) T.putRecap('sess-m', { at: 2000 + i, title: '会话 M', line: '第' + i + '轮', points: [] });
+  await flush(120);
+  const bag = T.peek().recaps['sess-m'];
+  check(bag.list.length === 6, '22 每个会话最多留 6 条', String(bag.list.length));
+  check(bag.list[0].line === '第10轮', '22 留下的是最新的几条', bag.list[0].line);
+}
+
+/* 23. 卡片跟随当前会话 */
+{
+  const T = window.__junimoTestHooks;
+  T.put({ recaps: {}, seatId: 'sess-a', dialog: null, pinnedUntil: Date.now() + 60_000 });
+  T.putRecap('sess-a', { at: 100, title: '会话 A', line: 'A 的摘要', points: [] });
+  T.putRecap('sess-b', { at: 200, title: '会话 B', line: 'B 的摘要', points: [] });
+  await flush(150);
+  const line = () => (document.querySelector('.jp-dlg-line') || {}).textContent;
+  check(line() === 'A 的摘要', '23 在 A 会话里显示 A 的摘要', line());
+
+  T.put({ seatId: 'sess-b' });
+  await flush(150);
+  check(line() === 'B 的摘要', '23 切到 B 就显示 B 的摘要', line());
+
+  T.put({ seatId: 'sess-a' });
+  await flush(150);
+  check(line() === 'A 的摘要', '23 切回 A 又是 A 的摘要', line());
+
+  T.put({ seatId: 'sess-empty' });
+  await flush(150);
+  check(!document.querySelector('.jp-dlg'), '23 切到没有摘要的会话，卡片不显示');
+}
+
+/* 24. 提醒优先：审批卡片压过摘要，撤掉后摘要自己回来 */
+{
+  const T = window.__junimoTestHooks;
+  T.put({ seatId: 'sess-a', dialog: null, pinnedUntil: Date.now() + 60_000 });
+  await flush(120);
+  T.put({ dialog: { title: '会话 B', line: '有 1 个待审批', points: [], at: Date.now(), kind: 'alert' } });
+  await flush(150);
+  const line = () => (document.querySelector('.jp-dlg-line') || {}).textContent;
+  check(line() === '有 1 个待审批', '24 提醒压过摘要', line());
+  check(!document.querySelector('.jp-dlg-pager'), '24 提醒卡片没有翻页');
+  check(!document.querySelector('.jp-dlg-copy'), '24 提醒卡片没有复制');
+
+  T.put({ dialog: null });
+  await flush(150);
+  check(line() === 'A 的摘要', '24 提醒撤掉，当前会话的摘要自己回来', line());
 }
 
 const failed = results.filter((r) => !r.ok);

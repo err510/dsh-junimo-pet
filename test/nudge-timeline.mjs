@@ -229,14 +229,14 @@ async function boot(prefs) {
     return { points: (seenDialogProps.length ? seenDialogProps[seenDialogProps.length - 1].points : []) || [] };
   };
   /* React.useEffect(() => store.subscribe(setState), []) hands us the live store */
-  const seedCard = (dialog) => {
-    const store = sandbox.__junimoTestHooks && sandbox.__junimoTestHooks.peek ? sandbox.__junimoTestHooks : null;
-    if (!liveStore && !store) return false;
+  /* 摘要卡片现在由「会话 + 摘要记忆」派生，所以种一张卡 = 往 s1 的记忆里放一条摘要 */
+  const seedCard = (recap) => {
+    const hooks = sandbox.__junimoTestHooks;
+    if (!hooks || typeof hooks.putRecap !== 'function') return false;
     const now = Date.now();
-    const base = store ? store.peek() : liveStore.getSnapshot();
-    const next = Object.assign({}, base, { dialog, prevDialog: null, pinnedUntil: now + 12000, dismissedAt: now, closedAt: 0 });
-    if (sandbox.__junimoTestHooks && sandbox.__junimoTestHooks.put) sandbox.__junimoTestHooks.put(next);
-    else if (liveStore) liveStore.set(next);
+    hooks.put({ seatId: 's1' });
+    hooks.putRecap('s1', { at: recap.at || now, title: '祝尼魔插件', line: recap.line, points: recap.points || [] });
+    hooks.put({ pinnedUntil: now + 12000, dismissedAt: now, closedAt: 0 });
     return true;
   };
   const summaryCalls = () => fetchCalls.filter((u) => String(u).indexOf('/summary') >= 0).length;
@@ -413,13 +413,15 @@ const check = (name, cond, detail) => { console.log((cond ? 'PASS  ' : 'FAIL  ')
   app.showAlert('祝尼魔插件', '会话好像卡住了', 'stall');
   const shown = app.snapState().dialog;
   check('提醒替换了屏幕上的卡片', Boolean(shown) && shown.line.indexOf('卡住了') > 0, JSON.stringify(shown && shown.line));
-  const remembered = app.snapState().prevDialog;
-  check('提醒记得之前那张卡片', Boolean(remembered) && remembered.line === recapped.line, JSON.stringify(remembered && remembered.line));
+  const keptBag = app.snapState().recaps && app.snapState().recaps.s1 ? app.snapState().recaps.s1 : null;
+  const kept = keptBag && keptBag.list ? keptBag.list[0] : null;
+  check('提醒不动摘要记忆', Boolean(kept) && kept.line === recapped.line, JSON.stringify(kept && kept.line));
   /* the transcript moves again */
   app.clearAlert();
   const after = app.snapState().dialog;
-  check('卡片回到上一轮的总结摘要', Boolean(after) && after.line === recapped.line, JSON.stringify(after && after.line));
-  check('提醒状态已清空', !app.snapState().prevDialog, JSON.stringify(app.snapState().prevDialog));
+  check('提醒撤掉后 dialog 清空（摘要由会话记忆重新派生）', after === null, JSON.stringify(after));
+  const back = app.snapState().recaps.s1.list[0];
+  check('卡片回到上一轮的总结摘要', Boolean(back) && back.line === recapped.line, JSON.stringify(back && back.line));
 }
 
 /* ---- scenario 8: no second indicator next to the emote bubble ---- */

@@ -927,6 +927,75 @@ window.__ModuleLoader__.load({
       return !!source && typeof source.getSnapshot === 'function';
     }
 
+    /* ------------------------------------------------------------------ *
+     * 7a. Recap memory
+     *     Each session keeps its last few AI recaps, so a recap that lands
+     *     while you are looking elsewhere is still there when you come back,
+     *     and the one before it is not lost either.
+     * ------------------------------------------------------------------ */
+    const RECAP_KEEP = 6;      /* per session */
+    const RECAP_SESSIONS = 12; /* sessions remembered at once */
+
+    /* session ids reach the browser in two shapes: "uuid" and "session-uuid" */
+    function bareId(value) {
+      return String(value == null ? '' : value).replace(/^session-/, '');
+    }
+
+    function sameSession(a, b) {
+      if (a == null || b == null || a === '' || b === '') return false;
+      return bareId(a) === bareId(b);
+    }
+
+    /* newest first; returns a fresh object, never mutates the old one */
+    function pushRecap(recaps, id, entry) {
+      const base = recaps && typeof recaps === 'object' ? recaps : {};
+      const bag = base[id] && Array.isArray(base[id].list) ? base[id] : null;
+      const rest = (bag ? bag.list : []).filter((item) => item && item.at !== entry.at);
+      const next = Object.assign({}, base);
+      next[id] = {
+        list: [entry].concat(rest).slice(0, RECAP_KEEP),
+        index: 0,
+        seenAt: bag && bag.seenAt ? bag.seenAt : 0,
+      };
+      const ids = Object.keys(next);
+      if (ids.length > RECAP_SESSIONS) {
+        ids
+          .sort((a, b) => {
+            const at = (key) => (next[key].list[0] ? next[key].list[0].at : 0);
+            return at(a) - at(b);
+          })
+          .slice(0, ids.length - RECAP_SESSIONS)
+          .forEach((old) => {
+            delete next[old];
+          });
+      }
+      return next;
+    }
+
+    /* the session holding the newest recap (fallback when no seat is mounted) */
+    function latestRecapSession(recaps) {
+      if (!recaps || typeof recaps !== 'object') return null;
+      let best = null;
+      let bestAt = -1;
+      Object.keys(recaps).forEach((id) => {
+        const bag = recaps[id];
+        const at = bag && Array.isArray(bag.list) && bag.list[0] ? bag.list[0].at || 0 : -1;
+        if (at > bestAt) {
+          bestAt = at;
+          best = id;
+        }
+      });
+      return best;
+    }
+
+    /* the entry a session is currently showing, plus where it sits in history */
+    function recapEntry(recaps, id, index) {
+      const bag = recaps && id != null ? recaps[id] : null;
+      if (!bag || !Array.isArray(bag.list) || !bag.list.length) return null;
+      const i = Math.min(Math.max(0, index || 0), bag.list.length - 1);
+      return { entry: bag.list[i], index: i, total: bag.list.length, seenAt: bag.seenAt || 0 };
+    }
+
     function createWatcher(ctx, onEvent) {
       let statusSource = null;
       let pendingSource = null;
@@ -1305,6 +1374,11 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
 .jp-dlg-head{display:flex;align-items:center;gap:6px;margin-bottom:2px}
 .jp-dlg-acts{flex:0 0 auto;display:flex;align-items:center;gap:2px;height:16px;margin-left:auto;position:relative;right:-8px}
 .jp-dlg-title+.jp-dlg-acts{top:-6px}
+.jp-dlg-pager{display:flex;align-items:center;gap:1px;margin-right:3px}
+.jp-dlg-nav{width:14px;height:16px;padding:0;border:0;background:none;color:#5c3a18;font:inherit;line-height:15px;text-align:center;cursor:pointer;pointer-events:auto;opacity:.85}
+.jp-dlg-nav:hover:not(:disabled){background:#e8c98f;opacity:1}
+.jp-dlg-nav:disabled{opacity:.25;cursor:default}
+.jp-dlg-count{font-size:.86em;color:#7a5a3a;min-width:24px;text-align:center}
 .jp-dlg-x,.jp-dlg-copy{width:16px;height:16px;padding:0;border:0;background:#e8c98f;color:#5c3a18;font:inherit;line-height:15px;text-align:center;cursor:pointer;pointer-events:auto;display:flex;align-items:center;justify-content:center}
 .jp-dlg-x:hover,.jp-dlg-copy:hover{background:#d3a967}
 .jp-dlg-copy-done{background:#c3dc94;color:#33501a}
@@ -1388,7 +1462,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
        emote bubble: the Junimo never talks, this is the little note it pins
        next to you. Pinned for a while when it first appears, then it only
        shows while the pointer is on the pet. */
-    function Dialog({ title, line, points, open, onToggle, onClose, style, fontPx, visible, refEl, kind }) {
+    function Dialog({ title, line, points, open, onToggle, onClose, style, fontPx, visible, refEl, kind, pager }) {
       const items = Array.isArray(points) ? points : [];
       const [copied, setCopied] = React.useState(false);
       /* 只有 AI 播报的摘要给复制按钮；审批、卡住、表情这些提醒不给 */
@@ -1404,7 +1478,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           onPointerDown: (e) => e.stopPropagation(),
           onClick: (e) => {
             const hit = e.target && e.target.closest;
-            if (hit && (e.target.closest('[data-jp-close]') || e.target.closest('[data-jp-copy]'))) return;
+            if (hit && (e.target.closest('[data-jp-close]') || e.target.closest('[data-jp-copy]') || e.target.closest('[data-jp-pager]'))) return;
             onToggle();
           },
         },
@@ -1416,6 +1490,45 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           h(
             'div',
             { className: 'jp-dlg-acts' },
+          pager && pager.total > 1
+            ? h(
+                'div',
+                { className: 'jp-dlg-pager', 'data-jp-pager': '' },
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'jp-dlg-nav',
+                    'data-jp-prev': '',
+                    'aria-label': '上一条摘要',
+                    disabled: pager.index >= pager.total - 1,
+                    onPointerDown: (e) => e.stopPropagation(),
+                    onClick: (e) => {
+                      e.stopPropagation();
+                      pager.onPrev();
+                    },
+                  },
+                  '\u2039',
+                ),
+                h('span', { className: 'jp-dlg-count' }, pager.index + 1 + '/' + pager.total),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'jp-dlg-nav',
+                    'data-jp-next': '',
+                    'aria-label': '下一条摘要',
+                    disabled: pager.index <= 0,
+                    onPointerDown: (e) => e.stopPropagation(),
+                    onClick: (e) => {
+                      e.stopPropagation();
+                      pager.onNext();
+                    },
+                  },
+                  '\u203a',
+                ),
+              )
+            : null,
           canCopy
             ? h(
                 'button',
@@ -1940,8 +2053,58 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           return '';
         };
 
-        const dlg = state.dialog;
+        /* 提醒卡片（审批 / 卡住 / 表情）永远优先；没有提醒时显示「屏幕上这个会话」的摘要 */
+        const alertDlg = state.dialog;
+        const seatId = state.seatId || latestRecapSession(state.recaps);
+        const seatBag = seatId && state.recaps ? state.recaps[seatId] : null;
+        const seatRecap = recapEntry(state.recaps, seatId, seatBag ? seatBag.index : 0);
+        const dlg =
+          alertDlg ||
+          (seatRecap
+            ? {
+                title: seatRecap.entry.title,
+                line: seatRecap.entry.line,
+                points: seatRecap.entry.points,
+                at: seatRecap.entry.at,
+                kind: 'recap',
+              }
+            : null);
         const dlgKey = dlg && dlg.at ? dlg.at : 0;
+
+        /* 同一个会话里往回翻之前几轮的摘要 */
+        const shiftRecap = (delta) => {
+          const now = store.get();
+          const id = now.seatId || latestRecapSession(now.recaps);
+          const bag = id && now.recaps ? now.recaps[id] : null;
+          if (!bag || !Array.isArray(bag.list) || !bag.list.length) return;
+          const current = bag.index || 0;
+          const next = Math.min(Math.max(0, current + delta), bag.list.length - 1);
+          if (next === current) return;
+          const recaps = Object.assign({}, now.recaps, { [id]: Object.assign({}, bag, { index: next }) });
+          store.set({ recaps });
+          pin(12000);
+        };
+        const pager =
+          !alertDlg && seatRecap && seatRecap.total > 1
+            ? {
+                index: seatRecap.index,
+                total: seatRecap.total,
+                onPrev: () => shiftRecap(1),
+                onNext: () => shiftRecap(-1),
+              }
+            : null;
+
+        /* 切到某个会话、它的摘要第一次露面：记成已读，并钉住一会儿让你看得见 */
+        React.useEffect(() => {
+          const id = state.seatId || latestRecapSession(state.recaps);
+          const bag = id && state.recaps ? state.recaps[id] : null;
+          if (!bag || !bag.list.length) return;
+          const newest = bag.list[0];
+          if (!newest || (bag.seenAt || 0) >= newest.at) return;
+          const recaps = Object.assign({}, state.recaps, { [id]: Object.assign({}, bag, { seenAt: Date.now() }) });
+          store.set({ recaps });
+          pin(10000);
+        }, [state.seatId, state.recaps]);
         /* the pin lives on the store, so the background timers can pin a card
            too: a reminder raised while you were away has to be readable */
         const pinnedUntil = state.pinnedUntil || 0;
@@ -2101,6 +2264,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                 line: dlg.line,
                 points: dlg.points,
                 kind: dlg.kind || '',
+                pager: pager,
                 open: dlgOpen,
                 onToggle: () => setDlgOpen((open) => !open),
                 onClose: () => {
@@ -3532,7 +3696,8 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         pending: 0,
         running: 0,
         dialog: null,
-        prevDialog: null,
+        recaps: {},
+        seatId: null,
         pinnedUntil: 0,
         dismissedAt: 0,
         closedAt: 0,
@@ -3552,6 +3717,67 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
       };
 
       const Pet = createPet(store, getCopy, emoter);
+
+      /* Which conversation is on screen. No DSH release puts it in the session
+         list; the mounted seat is the only sanctioned source (`sidebarRight.mounted`,
+         an observable). Missing service -> seatId stays null and the card falls
+         back to the newest recap of any session. */
+      const seat = (() => {
+        const read = () => {
+          try {
+            const service = ctx.get('sidebarRight');
+            return service && service.mounted && typeof service.mounted.getSnapshot === 'function'
+              ? service.mounted.getSnapshot()
+              : null;
+          } catch (error) {
+            return null;
+          }
+        };
+        const subscribe = (listener) => {
+          try {
+            const service = ctx.get('sidebarRight');
+            return service && service.mounted && typeof service.mounted.subscribe === 'function'
+              ? service.mounted.subscribe(listener)
+              : null;
+          } catch (error) {
+            return null;
+          }
+        };
+        return { read, subscribe };
+      })();
+
+      const seatAvailable = () => {
+        try {
+          const service = ctx.get('sidebarRight');
+          return Boolean(service && service.mounted && typeof service.mounted.getSnapshot === 'function');
+        } catch (error) {
+          return false;
+        }
+      };
+
+      const refreshSeat = () => {
+        /* 没有这个服务就别动 seatId：老版本 / 测试环境里卡片退回「最新一条摘要」 */
+        if (!seatAvailable()) return;
+        const id = seat.read();
+        const next = id == null || id === '' ? null : String(id);
+        if (next !== store.get().seatId) store.set({ seatId: next });
+      };
+      refreshSeat();
+      {
+        let stop = null;
+        try {
+          stop = seat.subscribe(refreshSeat);
+        } catch (error) {
+          stop = null;
+        }
+        const timer = window.setInterval(refreshSeat, 700);
+        if (typeof ctx.effect === 'function') {
+          ctx.effect(() => () => {
+            window.clearInterval(timer);
+            if (typeof stop === 'function') stop();
+          });
+        }
+      }
 
       /* pinning lives on the store so the background timers can pin a card as
          well: a reminder you were not around to see must still be readable */
@@ -3613,8 +3839,14 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
                 if (!recap || askedAt < lastRecapAt) return;
                 lastRecapAt = askedAt;
                 const who = label(() => (watcher && watcher.labelOf ? watcher.labelOf(asked) : ''));
-                store.set({ dialog: { title: who, line: recap.line, points: recap.points, at: askedAt, kind: 'recap' }, prevDialog: null });
-                pinCard(12000);
+                const sessionKey = String(asked == null ? '' : asked);
+                const before = store.get();
+                store.set({
+                  recaps: pushRecap(before.recaps, sessionKey, { at: askedAt, title: who, line: recap.line, points: recap.points }),
+                });
+                /* 只有「屏幕上正开着的那个会话」才把卡片顶出来；别的会话的摘要先存着，
+                   等你切过去再看 */
+                if (!before.seatId || sameSession(before.seatId, sessionKey)) pinCard(12000);
               });
             }
           }
@@ -3670,13 +3902,11 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
            so there is nothing for a model to add */
         function showAlertCard(title, line, kind) {
           const current = store.get();
-          const mine = current.dialog && alertCard && current.dialog.at === alertCard;
           alertCard = Date.now();
           alertKind = kind || '';
-          /* the card being replaced is the user's own, unless it is one of ours:
-             a second reminder must hand back the recap, not the first reminder */
-          const previous = mine ? current.prevDialog : current.dialog;
-          store.set({ prevDialog: previous || null, dialog: { title: title || '', line, points: [], at: alertCard, kind: 'alert' } });
+          /* 摘要卡片不再是「一张卡」而是按会话派生出来的，所以提醒消失后不用还原任何东西：
+             提醒一撤，当前会话的摘要自己就回来了 */
+          store.set({ dialog: { title: title || '', line, points: [], at: alertCard, kind: 'alert' } });
           pinCard(12000);
         }
 
@@ -3690,7 +3920,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
           alertCard = 0;
           alertKind = '';
           if (!mine) return;
-          store.set({ dialog: current.prevDialog || null, prevDialog: null });
+          store.set({ dialog: null });
         }
 
         /* a session that is running but has been silent long enough */
@@ -3772,6 +4002,10 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
             clearAlert: clearAlertCard,
             peek: () => store.get(),
             put: (patch) => store.set(patch),
+            putRecap: (id, entry) => {
+              const now = store.get();
+              store.set({ recaps: pushRecap(now.recaps, String(id), entry) });
+            },
             reach: ensureReachable,
           };
         }
