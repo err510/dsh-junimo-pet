@@ -1393,11 +1393,13 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
 .jp-dlg-head{display:flex;align-items:center;gap:6px;margin-bottom:2px}
 .jp-dlg-acts{flex:0 0 auto;display:flex;align-items:center;gap:2px;height:16px;margin-left:auto;position:relative;right:-8px}
 .jp-dlg-title+.jp-dlg-acts{top:-6px}
-.jp-dlg-pager{display:flex;align-items:center;gap:1px;margin-right:3px}
-.jp-dlg-nav{width:14px;height:16px;padding:0;border:0;background:none;color:#5c3a18;font:inherit;line-height:15px;text-align:center;cursor:pointer;pointer-events:auto;opacity:.85}
-.jp-dlg-nav:hover:not(:disabled){background:#e8c98f;opacity:1}
-.jp-dlg-nav:disabled{opacity:.25;cursor:default}
-.jp-dlg-count{font-size:.86em;color:#7a5a3a;min-width:24px;text-align:center}
+.jp-pager{position:absolute;right:9px;display:flex;align-items:stretch;height:18px;background:#e8c98f;border:2px solid #7a4a21;box-shadow:2px 2px 0 rgba(24,34,14,.28);pointer-events:auto;cursor:default;user-select:none;animation:jp-fade .16s steps(2,end)}
+.jp-pager[data-side="down"]{bottom:-24px}
+.jp-pager[data-side="up"]{top:-24px}
+.jp-pager-btn{width:16px;height:14px;padding:0;border:0;background:none;color:#5c3a18;font:inherit;font-size:12px;line-height:13px;text-align:center;cursor:pointer;pointer-events:auto}
+.jp-pager-btn:hover:not(:disabled){background:#d3a967}
+.jp-pager-btn:disabled{opacity:.3;cursor:default}
+.jp-pager-count{min-width:28px;padding:0 1px;text-align:center;font-size:11px;line-height:14px;color:#5c3a18;letter-spacing:0}
 .jp-dlg-x,.jp-dlg-copy{width:16px;height:16px;padding:0;border:0;background:#e8c98f;color:#5c3a18;font:inherit;line-height:15px;text-align:center;cursor:pointer;pointer-events:auto;display:flex;align-items:center;justify-content:center}
 .jp-dlg-x:hover,.jp-dlg-copy:hover{background:#d3a967}
 .jp-dlg-copy-done{background:#c3dc94;color:#33501a}
@@ -1509,45 +1511,6 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           h(
             'div',
             { className: 'jp-dlg-acts' },
-          pager && pager.total > 1
-            ? h(
-                'div',
-                { className: 'jp-dlg-pager', 'data-jp-pager': '' },
-                h(
-                  'button',
-                  {
-                    type: 'button',
-                    className: 'jp-dlg-nav',
-                    'data-jp-prev': '',
-                    'aria-label': '上一条摘要',
-                    disabled: pager.index >= pager.total - 1,
-                    onPointerDown: (e) => e.stopPropagation(),
-                    onClick: (e) => {
-                      e.stopPropagation();
-                      pager.onPrev();
-                    },
-                  },
-                  '\u2039',
-                ),
-                h('span', { className: 'jp-dlg-count' }, pager.index + 1 + '/' + pager.total),
-                h(
-                  'button',
-                  {
-                    type: 'button',
-                    className: 'jp-dlg-nav',
-                    'data-jp-next': '',
-                    'aria-label': '下一条摘要',
-                    disabled: pager.index <= 0,
-                    onPointerDown: (e) => e.stopPropagation(),
-                    onClick: (e) => {
-                      e.stopPropagation();
-                      pager.onNext();
-                    },
-                  },
-                  '\u203a',
-                ),
-              )
-            : null,
           canCopy
             ? h(
                 'button',
@@ -1618,6 +1581,46 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
         ),
         h('div', { className: 'jp-dlg-line' }, line),
         open && items.length ? h('ul', null, items.map((p, i) => h('li', { key: i }, p))) : null,
+        /* 翻页放在卡片外面：不占卡片内部的位置，摘要/要点的排版一点不受影响 */
+        pager && pager.total > 1
+          ? h(
+              'div',
+              { className: 'jp-pager', 'data-jp-pager': '', 'data-side': pager.side || 'down' },
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'jp-pager-btn',
+                  'data-jp-prev': '',
+                  'aria-label': '上一条摘要',
+                  disabled: pager.index >= pager.total - 1,
+                  onPointerDown: (e) => e.stopPropagation(),
+                  onClick: (e) => {
+                    e.stopPropagation();
+                    pager.onPrev();
+                  },
+                },
+                '\u2039',
+              ),
+              h('span', { className: 'jp-pager-count' }, pager.index + 1 + '/' + pager.total),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'jp-pager-btn',
+                  'data-jp-next': '',
+                  'aria-label': '下一条摘要',
+                  disabled: pager.index <= 0,
+                  onPointerDown: (e) => e.stopPropagation(),
+                  onClick: (e) => {
+                    e.stopPropagation();
+                    pager.onNext();
+                  },
+                },
+                '\u203a',
+              ),
+            )
+          : null,
       );
     }
 
@@ -2050,6 +2053,8 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           };
         }, [pickerOpen]);
         const [dlgPos, setDlgPos] = React.useState(null);
+        /* 翻页标签挂在卡片外面：默认下面，下面没地方就挂上面 */
+        const [pagerSide, setPagerSide] = React.useState('down');
         const [dlgOpen, setDlgOpen] = React.useState(false);
         const [hover, setHover] = React.useState(false);
         const [tick, setTick] = React.useState(0);
@@ -2108,6 +2113,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
             ? {
                 index: seatRecap.index,
                 total: seatRecap.total,
+                side: pagerSide,
                 onPrev: () => shiftRecap(1),
                 onNext: () => shiftRecap(-1),
               }
@@ -2240,7 +2246,10 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           if (typeof card.getBoundingClientRect !== 'function') return;
           const box = card.getBoundingClientRect();
           if (!box.width || !box.height) return;
-          setDlgPos(placeNear(root.getBoundingClientRect(), box.width, box.height, ['down', 'up', 'right', 'left']));
+          const pos = placeNear(root.getBoundingClientRect(), box.width, box.height, ['down', 'up', 'right', 'left']);
+          setDlgPos(pos);
+          const below = (typeof window !== 'undefined' ? window.innerHeight : 900) - (pos.top + box.height);
+          setPagerSide(below >= 30 ? 'down' : 'up');
         }, [dlg, dlgKey, size, dlgOpen, tick, prefs.x, prefs.y]);
 
         const style = { position: 'fixed', left: 0, top: 0, width: size, height: size };

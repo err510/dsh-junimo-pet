@@ -1407,15 +1407,15 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   await flush(150);
   const line = () => (document.querySelector('.jp-dlg-line') || {}).textContent;
   check(line() === '第二轮摘要', '22 新摘要显示在最上面', line());
-  check(Boolean(document.querySelector('.jp-dlg-pager')), '22 有两条时出现翻页');
-  check((document.querySelector('.jp-dlg-count') || {}).textContent === '1/2', '22 计数是 1/2');
+  check(Boolean(document.querySelector('.jp-pager')), '22 有两条时出现翻页');
+  check((document.querySelector('.jp-pager-count') || {}).textContent === '1/2', '22 计数是 1/2');
   check(document.querySelector('[data-jp-prev]').disabled === false, '22 可以往前翻');
   check(document.querySelector('[data-jp-next]').disabled === true, '22 已经在最新，往后翻是灰的');
 
   await click(document.querySelector('[data-jp-prev]'));
   await flush(150);
   check(line() === '第一轮摘要', '22 往前翻看到上一轮摘要', line());
-  check((document.querySelector('.jp-dlg-count') || {}).textContent === '2/2', '22 计数变 2/2');
+  check((document.querySelector('.jp-pager-count') || {}).textContent === '2/2', '22 计数变 2/2');
   check(!document.querySelector('.jp-dlg ul'), '22 翻页不会把卡片展开');
 
   await click(document.querySelector('[data-jp-next]'));
@@ -1462,7 +1462,7 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   await flush(150);
   const line = () => (document.querySelector('.jp-dlg-line') || {}).textContent;
   check(line() === '有 1 个待审批', '24 提醒压过摘要', line());
-  check(!document.querySelector('.jp-dlg-pager'), '24 提醒卡片没有翻页');
+  check(!document.querySelector('.jp-pager'), '24 提醒卡片没有翻页');
   check(!document.querySelector('.jp-dlg-copy'), '24 提醒卡片没有复制');
 
   T.put({ dialog: null });
