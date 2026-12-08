@@ -1207,12 +1207,14 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
     });
     await flush(80);
   }
-  const sendCalls = calls.length;
+  /* 只数 /organize：后台还有 commands 轮询，不能按总请求数算 */
+  const organizeCalls = () => calls.filter((c) => c.url.endsWith('/organize'));
+  const sendCalls = organizeCalls().length;
   await click(byText('button', '一键整理'));
   await flush(120);
   const errBox = document.querySelector('.jp-note-err');
   check(Boolean(errBox) && /还没选模型/.test(errBox.textContent), '没模型时给出明确提示', errBox ? errBox.textContent : '');
-  check(calls.length === sendCalls, '没模型时不发请求');
+  check(organizeCalls().length === sendCalls, '没模型时不发请求', String(organizeCalls().length - sendCalls));
   const pickBtn = document.querySelector('.jp-note-err-btn');
   check(Boolean(pickBtn), '提示旁边有「去选模型」按钮');
   if (pickBtn) await click(pickBtn);
@@ -1224,11 +1226,11 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   const pickItem = document.querySelector('.jp-picker-item');
   if (pickItem) await click(pickItem);
   await flush(150);
-  const beforeRun = calls.length;
+  const beforeRun = organizeCalls().length;
   await click(byText('button', '一键整理'));
   await flush(200);
-  check(calls.length === beforeRun + 1, '选完模型回来能直接整理', String(calls.length - beforeRun));
-  const lastCall = calls[calls.length - 1];
+  check(organizeCalls().length === beforeRun + 1, '选完模型回来能直接整理', String(organizeCalls().length - beforeRun));
+  const lastCall = organizeCalls()[organizeCalls().length - 1];
   check(lastCall && lastCall.url.endsWith('/organize') && lastCall.body.model === 'm1', '用的是刚选的模型', lastCall ? JSON.stringify(lastCall.body) : 'none');
   check(!document.querySelector('.jp-note-err'), '整理成功后错误提示消失');
 
@@ -1238,6 +1240,70 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   const closeAgain = document.querySelector('.jp-note-x');
   if (closeAgain) await click(closeAgain);
   await flush(80);
+}
+
+/* 20. 卡片上的复制：只有 AI 摘要才有，点了不折叠（回归 m08373） */
+{
+  const hooks = win.__junimoTestHooks;
+  const cardNow = () => document.querySelector('.jp-dlg');
+  let copiedText = '';
+  Object.defineProperty(win.navigator, 'clipboard', {
+    configurable: true,
+    value: {
+      writeText: (text) => {
+        copiedText = text;
+        return Promise.resolve();
+      },
+    },
+  });
+
+  const base = Date.now();
+  hooks.put({
+    dialog: { title: '会话 A', line: '测试全过了', points: ['P1', 'P2'], at: base, kind: 'recap' },
+    pinnedUntil: base + 60_000,
+    dismissedAt: 0,
+    closedAt: 0,
+  });
+  await flush(150);
+
+  const card = cardNow();
+  check(Boolean(card), '20 摘要卡片渲染出来了');
+  check(Boolean(card && card.className.includes('jp-dlg-has-copy')), '摘要有复制按钮的排版类', card ? card.className : '');
+  check(Boolean(document.querySelector('.jp-dlg-copy')), '摘要卡片上有复制按钮');
+  check(!document.querySelector('.jp-dlg ul'), '20 默认收起，要点不显示');
+
+  await click(document.querySelector('.jp-dlg-copy'));
+  await flush(150);
+  check(copiedText === '测试全过了\n· P1\n· P2', '复制的是摘要内容（一句话 + 要点）', JSON.stringify(copiedText));
+  check(!document.querySelector('.jp-dlg ul'), '点复制不会展开');
+  check(Boolean(document.querySelector('.jp-dlg-copy-done')), '复制后给「已复制」反馈');
+
+  /* 展开状态下点复制，也不能把卡片收回去 */
+  await click(document.querySelector('.jp-dlg-line'));
+  await flush(100);
+  check(Boolean(document.querySelector('.jp-dlg ul')), '20 点正文展开要点');
+  await click(document.querySelector('.jp-dlg-copy'));
+  await flush(150);
+  check(Boolean(document.querySelector('.jp-dlg ul')), '点复制不会折叠');
+
+  /* 提醒卡片：审批 / 卡住，不给复制 */
+  hooks.put({
+    dialog: { title: '会话 B', line: '有 1 个待审批', points: [], at: Date.now(), kind: 'alert' },
+    pinnedUntil: Date.now() + 60_000,
+  });
+  await flush(150);
+  check(Boolean(cardNow()), '20 提醒卡片渲染出来了');
+  check(!document.querySelector('.jp-dlg-copy'), '提醒卡片没有复制按钮');
+  check(!cardNow().className.includes('jp-dlg-has-copy'), '提醒卡片不让位置');
+
+  /* 表情卡片也不给 */
+  hooks.put({ dialog: { title: '会话 C', line: '测试全过了', points: [], at: Date.now(), kind: 'emote' } });
+  await flush(150);
+  check(!document.querySelector('.jp-dlg-copy'), '表情卡片没有复制按钮');
+
+  hooks.put({ dialog: null });
+  await flush(100);
+  check(!cardNow(), '20 卡片收掉');
 }
 
 const failed = results.filter((r) => !r.ok);

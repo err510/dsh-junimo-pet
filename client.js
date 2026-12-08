@@ -1299,6 +1299,10 @@ window.__ModuleLoader__.load({
 .jp-dlg-hidden{visibility:hidden}
 .jp-dlg-x{position:absolute;right:0;top:0;width:16px;height:16px;padding:0;border:0;background:#e8c98f;color:#5c3a18;font:inherit;line-height:15px;text-align:center;cursor:pointer;pointer-events:auto}
 .jp-dlg-x:hover{background:#d3a967}
+.jp-dlg-copy{position:absolute;right:17px;top:0;width:16px;height:16px;padding:0;border:0;background:#e8c98f;color:#5c3a18;display:flex;align-items:center;justify-content:center;cursor:pointer;pointer-events:auto}
+.jp-dlg-copy:hover{background:#d3a967}
+.jp-dlg-copy-done{background:#c3dc94;color:#33501a}
+.jp-dlg-has-copy .jp-dlg-title,.jp-dlg-has-copy .jp-dlg-line{padding-right:34px}
 .jp-dlg-title{font-weight:600;color:#5c3a18;padding-right:14px;margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .jp-dlg-line{white-space:normal;word-break:break-word;padding-right:14px}
 .jp-dlg ul{margin:5px 0 0;padding:0;list-style:none}
@@ -1378,19 +1382,23 @@ window.__ModuleLoader__.load({
        emote bubble: the Junimo never talks, this is the little note it pins
        next to you. Pinned for a while when it first appears, then it only
        shows while the pointer is on the pet. */
-    function Dialog({ title, line, points, open, onToggle, onClose, style, fontPx, visible, refEl }) {
+    function Dialog({ title, line, points, open, onToggle, onClose, style, fontPx, visible, refEl, kind }) {
       const items = Array.isArray(points) ? points : [];
+      const [copied, setCopied] = React.useState(false);
+      /* 只有 AI 播报的摘要给复制按钮；审批、卡住、表情这些提醒不给 */
+      const canCopy = kind === 'recap' && Boolean(String(line == null ? '' : line).trim() || items.length);
       return h(
         'div',
         {
-          className: 'jp-dlg' + (visible ? '' : ' jp-dlg-hidden'),
+          className: 'jp-dlg' + (canCopy ? ' jp-dlg-has-copy' : '') + (visible ? '' : ' jp-dlg-hidden'),
           ref: refEl,
           'data-junimo-dialog': '',
           role: 'status',
           style: Object.assign({ fontSize: fontPx + 'px' }, style || {}),
           onPointerDown: (e) => e.stopPropagation(),
           onClick: (e) => {
-            if (e.target && e.target.closest && e.target.closest('[data-jp-close]')) return;
+            const hit = e.target && e.target.closest;
+            if (hit && (e.target.closest('[data-jp-close]') || e.target.closest('[data-jp-copy]'))) return;
             onToggle();
           },
         },
@@ -1411,6 +1419,55 @@ window.__ModuleLoader__.load({
           },
           '×',
         ),
+        canCopy
+          ? h(
+              'button',
+              {
+                type: 'button',
+                className: 'jp-dlg-copy' + (copied ? ' jp-dlg-copy-done' : ''),
+                'data-jp-copy': '',
+                'aria-label': copied ? '已复制' : '复制摘要',
+                title: copied ? '已复制' : '复制摘要',
+                onPointerDown: (e) => e.stopPropagation(),
+                onClick: (e) => {
+                  e.stopPropagation();
+                  copyText(recapText(line, items)).then((ok) => {
+                    if (!ok) return;
+                    setCopied(true);
+                    window.setTimeout(() => setCopied(false), 1200);
+                  });
+                },
+              },
+              copied
+                ? h(
+                    'svg',
+                    { viewBox: '0 0 8 8', width: '10', height: '10', 'aria-hidden': 'true', focusable: 'false' },
+                    h('path', {
+                      d: 'M1.4 4.2 3.2 6 6.6 1.8',
+                      fill: 'none',
+                      stroke: 'currentColor',
+                      'stroke-width': '1.4',
+                      'stroke-linecap': 'square',
+                    }),
+                  )
+                : h(
+                    'svg',
+                    { viewBox: '0 0 8 8', width: '10', height: '10', 'aria-hidden': 'true', focusable: 'false' },
+                    h('path', {
+                      d: 'M3 1.6 H6.4 V4.6',
+                      fill: 'none',
+                      stroke: 'currentColor',
+                      'stroke-width': '1.1',
+                    }),
+                    h('path', {
+                      d: 'M1.6 3.2 H4.8 V6.4 H1.6 Z',
+                      fill: 'none',
+                      stroke: 'currentColor',
+                      'stroke-width': '1.1',
+                    }),
+                  ),
+            )
+          : null,
         title ? h('div', { className: 'jp-dlg-title' }, title) : null,
         h('div', { className: 'jp-dlg-line' }, line),
         open && items.length ? h('ul', null, items.map((p, i) => h('li', { key: i }, p))) : null,
@@ -2009,6 +2066,7 @@ window.__ModuleLoader__.load({
                 title: dlg.title || '',
                 line: dlg.line,
                 points: dlg.points,
+                kind: dlg.kind || '',
                 open: dlgOpen,
                 onToggle: () => setDlgOpen((open) => !open),
                 onClose: () => {
@@ -2519,6 +2577,16 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
       } catch (error) {
         return false;
       }
+    }
+
+    /* 卡片上的「复制」只复制摘要本身：一句话 + 要点，一行一条 */
+    function recapText(line, items) {
+      const head = String(line == null ? '' : line).trim();
+      const bullets = (Array.isArray(items) ? items : [])
+        .map((p) => String(p == null ? '' : p).trim())
+        .filter(Boolean)
+        .map((p) => '· ' + p);
+      return [head].concat(bullets).filter(Boolean).join('\n');
     }
 
     /* <input type="datetime-local"> 只认本地时间，不带时区 */
@@ -3509,7 +3577,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
                 if (!recap || askedAt < lastRecapAt) return;
                 lastRecapAt = askedAt;
                 const who = label(() => (watcher && watcher.labelOf ? watcher.labelOf(asked) : ''));
-                store.set({ dialog: { title: who, line: recap.line, points: recap.points, at: askedAt }, prevDialog: null });
+                store.set({ dialog: { title: who, line: recap.line, points: recap.points, at: askedAt, kind: 'recap' }, prevDialog: null });
                 pinCard(12000);
               });
             }
@@ -3529,7 +3597,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
               const who = item.sessionId
                 ? label(() => (watcher && watcher.labelOf ? watcher.labelOf(item.sessionId) : ''))
                 : '';
-              store.set({ dialog: { title: who, line: String(item.note), points: [], at: Date.now() } });
+              store.set({ dialog: { title: who, line: String(item.note), points: [], at: Date.now(), kind: 'emote' } });
             }
           }).then((seq) => {
             cmdSeq = seq;
@@ -3572,7 +3640,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
           /* the card being replaced is the user's own, unless it is one of ours:
              a second reminder must hand back the recap, not the first reminder */
           const previous = mine ? current.prevDialog : current.dialog;
-          store.set({ prevDialog: previous || null, dialog: { title: title || '', line, points: [], at: alertCard } });
+          store.set({ prevDialog: previous || null, dialog: { title: title || '', line, points: [], at: alertCard, kind: 'alert' } });
           pinCard(12000);
         }
 
