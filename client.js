@@ -800,6 +800,9 @@ window.__ModuleLoader__.load({
         talk: false,
         aiProvider: '',
         aiModel: '',
+        /* 摘要保留：默认关，只留最新的一条；打开后按 keepCount 留几条 */
+        keep: false,
+        keepCount: 6,
       };
       try {
         const raw = window.localStorage.getItem(STORE_KEY);
@@ -817,6 +820,8 @@ window.__ModuleLoader__.load({
 
           /* off unless the user turned it on AND picked a model */
           talk: parsed.talk === true && Boolean(parsed.aiProvider) && Boolean(parsed.aiModel),
+          keep: parsed.keep === true,
+          keepCount: typeof parsed.keepCount === 'number' && parsed.keepCount >= 2 && parsed.keepCount <= 10 ? Math.round(parsed.keepCount) : base.keepCount,
           aiProvider: typeof parsed.aiProvider === 'string' ? parsed.aiProvider : '',
           aiModel: typeof parsed.aiModel === 'string' ? parsed.aiModel : '',
         };
@@ -875,6 +880,11 @@ window.__ModuleLoader__.load({
         modelHint: '选一个模型，AI 播报会用这个，而不是当前会话的模型',
         stillHint: '停止蹦跳（声音和气泡照常）',
         size: '大小',
+        keep: '摘要保留',
+        keepCount: '保留条数',
+        keepHint: '关掉就只留最新一条摘要，不保留翻页历史',
+        stop: '停止',
+        retry: '重试',
         on: '开',
         off: '关',
         name: '祝尼魔',
@@ -894,6 +904,11 @@ window.__ModuleLoader__.load({
         modelHint: 'Recaps use this model instead of the conversation one',
         stillHint: 'Stop bouncing (sound and bubble keep working)',
         size: 'Size',
+        keep: 'Keep recaps',
+        keepCount: 'How many',
+        keepHint: 'Off keeps only the newest recap, no paging history',
+        stop: 'Stop',
+        retry: 'Retry',
         on: 'on',
         off: 'off',
         name: 'Junimo',
@@ -938,7 +953,8 @@ window.__ModuleLoader__.load({
     /* 摘要要活过重启：存在 localStorage 里（12 个会话 × 6 条 ≈ 十几 KB） */
     const RECAP_KEY = 'dsh-junimo-pet:recaps';
 
-    function loadRecaps() {
+    function loadRecaps(keep, keepCount) {
+      const limit = recapLimit(keep, keepCount);
       try {
         const raw = window.localStorage.getItem(RECAP_KEY);
         if (!raw) return {};
@@ -950,7 +966,7 @@ window.__ModuleLoader__.load({
           if (!bag || !Array.isArray(bag.list)) return;
           const list = bag.list
             .filter((item) => item && typeof item.line === 'string' && typeof item.at === 'number')
-            .slice(0, RECAP_KEEP);
+            .slice(0, limit);
           if (!list.length) return;
           out[id] = {
             list,
@@ -992,15 +1008,22 @@ window.__ModuleLoader__.load({
     }
 
     /* newest first; returns a fresh object, never mutates the old one */
-    function pushRecap(recaps, id, entry) {
+    function recapLimit(keep, keepCount) {
+      if (!keep) return 1; /* 关着就只留最新的一条 */
+      const n = Math.round(Number(keepCount));
+      return Math.max(2, Math.min(RECAP_SESSIONS, Number.isFinite(n) && n > 0 ? n : RECAP_KEEP));
+    }
+
+    function pushRecap(recaps, id, entry, keep, keepCount) {
       const base = recaps && typeof recaps === 'object' ? recaps : {};
       const bag = base[id] && Array.isArray(base[id].list) ? base[id] : null;
       const rest = (bag ? bag.list : []).filter((item) => item && item.at !== entry.at);
       const prevIndex = bag && typeof bag.index === 'number' ? bag.index : 0;
-      const list = [entry].concat(rest).slice(0, RECAP_KEEP);
+      const limit = recapLimit(keep, keepCount);
+      const list = [entry].concat(rest).slice(0, limit);
       /* 你正在往回翻（不在最新一页）时，新的一条插到最前面：页码顺延一格，
          你看到的还是同一条，不会被打断；停在最新一页时就跟着最新的走 */
-      const index = prevIndex === 0 ? 0 : Math.min(prevIndex + 1, list.length - 1);
+      const index = limit <= 1 || prevIndex === 0 ? 0 : Math.min(prevIndex + 1, list.length - 1);
       const next = Object.assign({}, base);
       next[id] = {
         list,
@@ -1022,6 +1045,17 @@ window.__ModuleLoader__.load({
           });
       }
       return next;
+    }
+
+    /* 关掉「摘要保留」时，每个会话只留最新的一条 */
+    function trimRecaps(recaps) {
+      const out = {};
+      Object.keys(recaps || {}).forEach((id) => {
+        const bag = recaps[id];
+        if (!bag || !Array.isArray(bag.list) || !bag.list.length) return;
+        out[id] = { list: bag.list.slice(0, 1), index: 0, seenAt: bag.seenAt || 0, freshAt: 0 };
+      });
+      return out;
     }
 
     /* the session holding the newest recap (fallback when no seat is mounted) */
@@ -1343,6 +1377,15 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
 .jp-menu button{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:5px 7px;border:0;background:none;color:#22301a;font:inherit;text-align:left;cursor:pointer}
 .jp-menu button:hover,.jp-menu button:focus-visible{background:#dff0c4;outline:none}
 .jp-menu .jp-menu-value{color:#5c7040;font-weight:500}
+.jp-menu-step{display:flex;align-items:center;justify-content:space-between;padding:1px 7px 2px;color:#4a5338;font-weight:500}
+.jp-menu-step-label{font-size:11px}
+.jp-step{display:flex;align-items:center;gap:1px}
+.jp-step button{width:16px;height:16px;padding:0;border:2px solid #7a4a21;background:#e8c98f;color:#5c3a18;font:inherit;line-height:12px;cursor:pointer;pointer-events:auto}
+.jp-step button:hover:not(:disabled){background:#d3a967}
+.jp-step button:disabled{opacity:.35;cursor:default}
+.jp-step-value{min-width:18px;text-align:center;font-size:11px}
+.jp-menu-act{display:block;width:calc(100% - 14px);margin:0 7px 3px;padding:2px 6px;border:2px solid #7a4a21;background:#e8c98f;color:#5c3a18;font:inherit;font-size:11px;text-align:center;cursor:pointer;pointer-events:auto}
+.jp-menu-act:hover{background:#d3a967}
 .jp-recap-status{margin:2px 7px 4px;padding:3px 5px;background:#f3f0e2;border-left:3px solid #8a9a6a;color:#4a5338;font-weight:500;line-height:1.35;word-break:break-all}
 .jp-recap-error{margin:2px 7px 4px;padding:3px 5px;background:#ffe9e3;border-left:3px solid #d4553b;color:#8a2f1c;font-weight:500;line-height:1.35;word-break:break-all}
 .jp-note{position:fixed;z-index:9;display:flex;flex-direction:column;gap:6px;box-sizing:border-box;padding:8px;background:#fdf3d8;border:2px solid #7a4a21;box-shadow:inset 0 0 0 2px #e8c98f,3px 3px 0 rgba(24,34,14,.25);color:#3a2418;font-family:'JunimoPixel',ui-monospace,SFMono-Regular,Menlo,"PingFang SC",monospace;line-height:1.5;text-align:left;pointer-events:auto;-webkit-font-smoothing:none;overflow:hidden}
@@ -1691,56 +1734,71 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
       return [raw, 'session-' + raw];
     }
 
-    function postSummary(sessionId, title, provider, model) {
+    function postSummary(sessionId, title, provider, model, signal) {
       if (typeof fetch !== 'function') return Promise.resolve(null);
-      const controller = typeof AbortController === 'function' ? new AbortController() : null;
-      /* 本地小模型首 token 可能要几十秒，和宿主那边保持一致 */
-      /* 比宿主多留 30 秒：宿主的 120 秒超时会带着原因回来，
-         客户端先超时的话就拿不到那句话了 */
-      let aborted = false;
-      const timer = controller
-        ? window.setTimeout(() => {
-            aborted = true;
-            controller.abort();
-          }, 150000)
-        : null;
+      const stopped = () => Boolean(activeSummary && activeSummary.stopped);
       let request;
       try {
         request = fetch(HOST_API + '/summary', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ sessionId, title: title || '', provider, model }),
-          signal: controller ? controller.signal : undefined,
+          signal: signal || undefined,
         });
       } catch (error) {
-        if (timer) window.clearTimeout(timer);
         return Promise.resolve(null);
       }
-      if (!request || typeof request.then !== 'function') {
-        if (timer) window.clearTimeout(timer);
-        return Promise.resolve(null);
-      }
+      if (!request || typeof request.then !== 'function') return Promise.resolve(null);
       return request
         .then((res) => (res && res.ok ? res.json() : null))
-        .then((data) => {
-          if (timer) window.clearTimeout(timer);
-          return data || null;
-        })
+        .then((data) => data || null)
         .catch((error) => {
-          if (timer) window.clearTimeout(timer);
           /* 把"为什么没结果"带回去，别让界面一直停在等待中 */
-          return { ok: false, reason: aborted ? 'timeout' : 'network', message: String((error && error.message) || 'request failed'), line: '', points: [] };
+          const aborted = Boolean(signal && signal.aborted);
+          return {
+            ok: false,
+            reason: aborted ? (stopped() ? 'stopped' : 'timeout') : 'network',
+            message: String((error && error.message) || 'request failed'),
+            line: '',
+            points: [],
+          };
         });
     }
 
     /* 组件挂载时注册，失败原因才能显示到界面上 */
     let onRecapError = null;
 
+    /* 正在跑的那一次摘要请求（菜单里能停下它）、上一次的参数（能重试） */
+    let activeSummary = null;
+    let lastSummaryArgs = null;
+    let stopRecap = null;
+    let retryRecap = null;
+    let startRecap = null;
+
     function askSummary(sessionId, title, provider, model) {
       const variants = idVariants(sessionId);
+      const controller = typeof AbortController === 'function' ? new AbortController() : null;
+      const mine = { controller, sessionId, at: Date.now(), stopped: false };
+      activeSummary = mine;
+      /* 比宿主多留 30 秒：宿主的 120 秒超时会带着原因回来，
+         客户端先超时的话就拿不到那句话了 */
+      const timer = controller
+        ? window.setTimeout(() => {
+            if (activeSummary === mine) mine.timedOut = true;
+            try {
+              controller.abort();
+            } catch (error) {
+              /* ignore */
+            }
+          }, 150000)
+        : null;
+      const settle = () => {
+        if (timer) window.clearTimeout(timer);
+        if (activeSummary === mine) activeSummary = null;
+      };
       const attempt = (index) => {
         if (index >= variants.length) return Promise.resolve(null);
-        return postSummary(variants[index], title, provider, model).then((data) => {
+        return postSummary(variants[index], title, provider, model, controller ? controller.signal : undefined).then((data) => {
           if (!data) return null;
           if (data.ok && data.line) {
             return { line: String(data.line), points: Array.isArray(data.points) ? data.points : [] };
@@ -1756,7 +1814,16 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           return null;
         });
       };
-      return attempt(0);
+      return attempt(0).then(
+        (result) => {
+          settle();
+          return result;
+        },
+        (error) => {
+          settle();
+          throw error;
+        },
+      );
     }
 
         /* ---- "stuck" is measured, never guessed ----------------------------
@@ -2124,6 +2191,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           if (state.recapError) {
             const e = state.recapError;
             const when = e.at ? hm(e.at) + ' ' : '';
+            if (e.reason === 'stopped') return when + '上次已停止';
             return when + '上次失败 · ' + e.reason + (e.message ? ' · ' + String(e.message).slice(0, 50) : '');
           }
           if (state.traceAskAt) {
@@ -2485,6 +2553,84 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                 ),
                 prefs.talk && recapStatus()
                   ? h('div', { className: 'jp-recap-status' }, recapStatus())
+                  : null,
+                prefs.talk && state.traceAskAt
+                  ? h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'jp-menu-act',
+                        'data-jp-stop': '',
+                        onClick: () => {
+                          if (typeof stopRecap === 'function') stopRecap();
+                        },
+                      },
+                      copy.stop,
+                    )
+                  : prefs.talk && state.recapError
+                    ? h(
+                        'button',
+                        {
+                          type: 'button',
+                          className: 'jp-menu-act',
+                          'data-jp-retry': '',
+                          onClick: () => {
+                            if (typeof retryRecap === 'function') retryRecap();
+                          },
+                        },
+                        copy.retry,
+                      )
+                    : null,
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    role: 'menuitemcheckbox',
+                    'aria-checked': prefs.keep ? 'true' : 'false',
+                    title: copy.keepHint,
+                    onClick: () => {
+                      const next = !store.get().prefs.keep;
+                      patchPrefs({ keep: next });
+                      /* 关掉就立刻裁到只剩最新一条，别留着看不见的旧摘要 */
+                      if (!next) store.set({ recaps: trimRecaps(store.get().recaps) });
+                    },
+                  },
+                  h('span', null, copy.keep),
+                  h('span', { className: 'jp-menu-value' }, prefs.keep ? copy.on : copy.off),
+                ),
+                prefs.keep
+                  ? h(
+                      'div',
+                      { className: 'jp-menu-step' },
+                      h('span', { className: 'jp-menu-step-label' }, copy.keepCount),
+                      h(
+                        'div',
+                        { className: 'jp-step' },
+                        h(
+                          'button',
+                          {
+                            type: 'button',
+                            'data-jp-keep-down': '',
+                            'aria-label': copy.keepCount + ' -',
+                            disabled: prefs.keepCount <= 2,
+                            onClick: () => patchPrefs({ keepCount: Math.max(2, store.get().prefs.keepCount - 1) }),
+                          },
+                          '−',
+                        ),
+                        h('span', { className: 'jp-step-value' }, String(prefs.keepCount)),
+                        h(
+                          'button',
+                          {
+                            type: 'button',
+                            'data-jp-keep-up': '',
+                            'aria-label': copy.keepCount + ' +',
+                            disabled: prefs.keepCount >= 10,
+                            onClick: () => patchPrefs({ keepCount: Math.min(10, store.get().prefs.keepCount + 1) }),
+                          },
+                          '+',
+                        ),
+                      ),
+                    )
                   : null,
                 h(
                   'button',
@@ -3790,7 +3936,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         pending: 0,
         running: 0,
         dialog: null,
-        recaps: loadRecaps(),
+        recaps: loadRecaps(prefs.keep, prefs.keepCount),
         seatId: null,
         pinnedUntil: 0,
         dismissedAt: 0,
@@ -3888,6 +4034,60 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         store.set({ pinnedUntil: now + (ms || 12000), dismissedAt: now, closedAt: 0 });
       }
       let lastRecapAt = 0;
+
+      /* 发起一次 AI 播报：落状态、发请求、成功后写进摘要、顶出卡片 */
+      const runRecap = (asked, title, provider, model) => {
+        const askedAt = Date.now();
+        lastSummaryArgs = { sessionId: asked, title, provider, model };
+        store.set({ traceAskAt: askedAt, traceAskId: String(asked == null ? '' : asked), recapError: null });
+        return askSummary(asked, title, provider, model).then((recap) => {
+          const after = store.get();
+          if (recap) store.set({ traceOkAt: Date.now(), traceAskAt: 0 });
+          /* 失败或被停掉：把「等待中」收掉，原因由 onRecapError 写进状态行 */
+          else if (after.traceAskAt) store.set({ traceAskAt: 0 });
+          /* a newer turn wins: never show a stale recap */
+          if (!recap || askedAt < lastRecapAt) return;
+          lastRecapAt = askedAt;
+          const who = label(() => (watcher && watcher.labelOf ? watcher.labelOf(asked) : ''));
+          const sessionKey = String(asked == null ? '' : asked);
+          const before = store.get();
+          store.set({
+            recaps: pushRecap(
+              before.recaps,
+              sessionKey,
+              { at: askedAt, title: who, line: recap.line, points: recap.points },
+              before.prefs.keep,
+              before.prefs.keepCount,
+            ),
+          });
+          /* 只有「屏幕上正开着的那个会话」才把卡片顶出来；别的会话的摘要先存着，
+             等你切过去再看 */
+          if (!before.seatId || sameSession(before.seatId, sessionKey)) pinCard(12000);
+        });
+      };
+      startRecap = runRecap;
+      /* 菜单里的「停止」：中止请求，状态行改成「已停止」，可以重试 */
+      stopRecap = () => {
+        const active = activeSummary;
+        if (!active) return false;
+        active.stopped = true;
+        try {
+          if (active.controller) active.controller.abort();
+        } catch (error) {
+          /* ignore */
+        }
+        store.set({ traceAskAt: 0, recapError: { at: Date.now(), reason: 'stopped', message: '' } });
+        return true;
+      };
+      /* 菜单里的「重试」：用上一次的参数再发一次 */
+      retryRecap = () => {
+        const args = lastSummaryArgs;
+        if (!args) return false;
+        const prefsNow = store.get().prefs;
+        if (!prefsNow.talk || !prefsNow.aiProvider || !prefsNow.aiModel) return false;
+        runRecap(args.sessionId, args.title, prefsNow.aiProvider, prefsNow.aiModel);
+        return true;
+      };
       /* 审批的叫声要等一下再发：自动答掉的审批（< 2 秒）不该吵你 */
       let approvalChirp = 0;
       const APPROVAL_CHIRP_DELAY = 2000;
@@ -3943,25 +4143,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
                少任何一个都不发请求，避免"关了播报却还在烧 token" */
             const prefsNow = store.get().prefs;
             if (prefsNow.talk && prefsNow.aiProvider && prefsNow.aiModel) {
-              const asked = payload && payload.id;
-              const askedAt = Date.now();
-              const route = store.get().prefs;
-              store.set({ traceAskAt: Date.now(), traceAskId: String(asked || ''), recapError: null });
-              askSummary(asked, payload && payload.title, route.aiProvider, route.aiModel).then((recap) => {
-                if (recap) store.set({ traceOkAt: Date.now(), traceAskAt: 0 });
-                /* a newer turn wins: never show a stale recap */
-                if (!recap || askedAt < lastRecapAt) return;
-                lastRecapAt = askedAt;
-                const who = label(() => (watcher && watcher.labelOf ? watcher.labelOf(asked) : ''));
-                const sessionKey = String(asked == null ? '' : asked);
-                const before = store.get();
-                store.set({
-                  recaps: pushRecap(before.recaps, sessionKey, { at: askedAt, title: who, line: recap.line, points: recap.points }),
-                });
-                /* 只有「屏幕上正开着的那个会话」才把卡片顶出来；别的会话的摘要先存着，
-                   等你切过去再看 */
-                if (!before.seatId || sameSession(before.seatId, sessionKey)) pinCard(12000);
-              });
+              runRecap(payload && payload.id, payload && payload.title, prefsNow.aiProvider, prefsNow.aiModel);
             }
           }
         });
@@ -4118,10 +4300,16 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
             put: (patch) => store.set(patch),
             putRecap: (id, entry) => {
               const now = store.get();
-              store.set({ recaps: pushRecap(now.recaps, String(id), entry) });
+              store.set({ recaps: pushRecap(now.recaps, String(id), entry, now.prefs.keep, now.prefs.keepCount) });
             },
             reach: ensureReachable,
-            loadStoredRecaps: () => loadRecaps(),
+            loadStoredRecaps: () => loadRecaps(store.get().prefs.keep, store.get().prefs.keepCount),
+            askRecap: (id, title) => {
+              const p = store.get().prefs;
+              return typeof startRecap === 'function' ? startRecap(id, title, p.aiProvider, p.aiModel) : null;
+            },
+            stopRecap: () => (typeof stopRecap === 'function' ? stopRecap() : false),
+            retryRecap: () => (typeof retryRecap === 'function' ? retryRecap() : false),
           };
         }
 

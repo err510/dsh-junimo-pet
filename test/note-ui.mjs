@@ -101,7 +101,7 @@ globalThis.fetch = (url, init) => {
 
 let loaderDef = null;
 win.__ModuleLoader__ = { load: (def) => { loaderDef = def; } };
-win.localStorage.setItem('dsh-junimo-pet:v1', JSON.stringify({ aiProvider: 'p', aiModel: 'm', size: 96 }));
+win.localStorage.setItem('dsh-junimo-pet:v1', JSON.stringify({ aiProvider: 'p', aiModel: 'm', size: 96, keep: true, keepCount: 6 }));
 new Function('window', 'document', 'localStorage', SRC)(win, win.document, win.localStorage);
 
 const plugin = loaderDef.factory((name) => {
@@ -1467,16 +1467,16 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
 
   /* 摘要要活过重启：一变就写进 localStorage，重启后能读回来 */
   const saved = JSON.parse(window.localStorage.getItem('dsh-junimo-pet:recaps') || '{}');
-  check('24 摘要落盘了', Boolean(saved['sess-a'] && saved['sess-a'].list.length), JSON.stringify(Object.keys(saved)));
+  check(Boolean(saved['sess-a'] && saved['sess-a'].list.length), '24 摘要落盘了', JSON.stringify(Object.keys(saved)));
   const seeded = {};
   for (let s2 = 0; s2 < 14; s2 += 1) {
     seeded['session-' + s2] = { list: Array.from({ length: 9 }, (_x, i) => ({ at: 1000 + s2 * 10 + i, line: 'L' + s2 + '-' + i, points: [] })), seenAt: 0 };
   }
   window.localStorage.setItem('dsh-junimo-pet:recaps', JSON.stringify(seeded));
   const loaded = T.loadStoredRecaps();
-  check('24 读回来时每个会话最多 6 条', Object.keys(loaded).every((id) => loaded[id].list.length === 6), JSON.stringify(Object.values(loaded).map((b) => b.list.length)));
-  check('24 读回来时最多 12 个会话', Object.keys(loaded).length === 12, Object.keys(loaded).length);
-  check('24 读回来时丢掉最旧的会话', !loaded['session-0'] && !loaded['session-1'], Object.keys(loaded).join(','));
+  check(Object.keys(loaded).every((id) => loaded[id].list.length === 6), '24 读回来时每个会话最多 6 条', JSON.stringify(Object.values(loaded).map((b) => b.list.length)));
+  check(Object.keys(loaded).length === 12, '24 读回来时最多 12 个会话', Object.keys(loaded).length);
+  check(!loaded['session-0'] && !loaded['session-1'], '24 读回来时丢掉最旧的会话', Object.keys(loaded).join(','));
   window.localStorage.setItem('dsh-junimo-pet:recaps', JSON.stringify(saved));
 
   T.put({ dialog: null });
@@ -1487,65 +1487,147 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
 
   /* 翻看旧摘要时来了新的：不打断你，页码顺延，箭头上有小红点 */
   T.put({ seatId: 'sess-p', recaps: {}, dialog: null, pinnedUntil: Date.now() + 60_000, dismissedAt: 0, closedAt: 0 });
-  T.putRecap('sess-p', { at: 100, title: '会话 P', line: '第一条', points: [] });
-  T.putRecap('sess-p', { at: 200, title: '会话 P', line: '第二条', points: [] });
-  T.putRecap('sess-p', { at: 300, title: '会话 P', line: '第三条', points: [] });
-  await flush(40);
-  check('25 最新页显示最新的一条', document.querySelector('.jp-dlg-line').textContent === '第三条', document.querySelector('.jp-dlg-line').textContent);
-  check('25 页码按时间顺序：最新的一条是 3/3', document.querySelector('.jp-pager-count').textContent === '3/3', document.querySelector('.jp-pager-count').textContent);
+  T.putRecap('sess-p', { at: 100, title: '会话 P', line: '第一条', points: ['一'] });
+  T.putRecap('sess-p', { at: 200, title: '会话 P', line: '第二条', points: ['二'] });
+  T.putRecap('sess-p', { at: 300, title: '会话 P', line: '第三条', points: ['三'] });
+  await flush(60);
+  check(document.querySelector('.jp-dlg-line').textContent === '第三条', '25 最新页显示最新的一条', document.querySelector('.jp-dlg-line').textContent);
+  check(document.querySelector('.jp-pager-count').textContent === '3/3', '25 页码按时间顺序：最新的一条是 3/3', document.querySelector('.jp-pager-count').textContent);
   await click(document.querySelector('[data-jp-prev]'));
   await flush(40);
   await click(document.querySelector('[data-jp-prev]'));
   await flush(40);
-  check('25 翻到最旧的一条', T.peek().recaps['sess-p'].index === 2 && document.querySelector('.jp-dlg-line').textContent === '第一条', T.peek().recaps['sess-p'].index);
-  T.putRecap('sess-p', { at: 400, title: '会话 P', line: '第四条', points: [] });
+  check(T.peek().recaps['sess-p'].index === 2 && document.querySelector('.jp-dlg-line').textContent === '第一条', '25 翻到最旧的一条', T.peek().recaps['sess-p'].index);
+  T.putRecap('sess-p', { at: 400, title: '会话 P', line: '第四条', points: ['四'] });
   await flush(40);
-  check('25 来新摘要时不跳页：还停在同一条', document.querySelector('.jp-dlg-line').textContent === '第一条', document.querySelector('.jp-dlg-line').textContent);
-  check('25 页码顺延（1/3 → 1/4，你还在同一条）', document.querySelector('.jp-pager-count').textContent === '1/4', document.querySelector('.jp-pager-count').textContent);
-  check('25 「更新」箭头上出现小红点', Boolean(document.querySelector('[data-jp-next][data-fresh]')));
+  check(document.querySelector('.jp-dlg-line').textContent === '第一条', '25 来新摘要时不跳页：还停在同一条', document.querySelector('.jp-dlg-line').textContent);
+  check(document.querySelector('.jp-pager-count').textContent === '1/4', '25 页码顺延（1/3 → 1/4，你还在同一条）', document.querySelector('.jp-pager-count').textContent);
+  check(Boolean(document.querySelector('[data-jp-next][data-fresh]')), '25 「更新」箭头上出现小红点');
   await click(document.querySelector('[data-jp-next]'));
   await flush(40);
   await click(document.querySelector('[data-jp-next]'));
   await flush(40);
-  check('25 回到最新页', T.peek().recaps['sess-p'].index === 0 && document.querySelector('.jp-dlg-line').textContent === '第四条', T.peek().recaps['sess-p'].index);
-  check('25 回到最新页后红点消失', !document.querySelector('[data-jp-next][data-fresh]'));
-  T.putRecap('sess-p', { at: 500, title: '会话 P', line: '第五条', points: [] });
+  await click(document.querySelector('[data-jp-next]'));
   await flush(40);
-  check('25 停在最新页时直接跟着最新的走', document.querySelector('.jp-dlg-line').textContent === '第五条' && T.peek().recaps['sess-p'].index === 0);
+  check(T.peek().recaps['sess-p'].index === 0 && document.querySelector('.jp-dlg-line').textContent === '第四条', '25 回到最新页', T.peek().recaps['sess-p'].index + '/' + document.querySelector('.jp-dlg-line').textContent);
+  check(!document.querySelector('[data-jp-next][data-fresh]'), '25 回到最新页后红点消失');
+  T.putRecap('sess-p', { at: 500, title: '会话 P', line: '第五条', points: ['五'] });
+  await flush(40);
+  check(document.querySelector('.jp-dlg-line').textContent === '第五条' && T.peek().recaps['sess-p'].index === 0, '25 停在最新页时直接跟着最新的走');
+  check(Boolean(document.querySelector('.jp-dlg-head .jp-pager')), '25 翻页控件在卡片里面（标题那一行）', 'head');
+
   /* 展开着翻页：保持展开，不用每次重新点 */
   await click(document.querySelector('.jp-dlg-line'));
   await flush(60);
-  check('25 点一下展开要点', Boolean(document.querySelector('.jp-dlg ul')), 'ul');
+  check(Boolean(document.querySelector('.jp-dlg ul')), '25 点一下展开要点', 'ul');
   await click(document.querySelector('[data-jp-prev]'));
   await flush(60);
-  check('25 翻页之后还是展开状态', Boolean(document.querySelector('.jp-dlg ul')), 'ul');
-  check('25 翻页之后换成了上一条', document.querySelector('.jp-dlg-line').textContent === '第四条', document.querySelector('.jp-dlg-line').textContent);
+  check(Boolean(document.querySelector('.jp-dlg ul')), '25 翻页之后还是展开状态', 'ul');
+  check(document.querySelector('.jp-dlg-line').textContent === '第四条', '25 翻页之后换成了上一条', document.querySelector('.jp-dlg-line').textContent);
   await click(document.querySelector('[data-jp-prev]'));
   await flush(60);
-  check('25 再翻一页仍然展开', Boolean(document.querySelector('.jp-dlg ul')), 'ul');
+  check(Boolean(document.querySelector('.jp-dlg ul')), '25 再翻一页仍然展开', 'ul');
   await click(document.querySelector('[data-jp-next]'));
   await flush(60);
-  check('25 翻回最新仍是展开', Boolean(document.querySelector('.jp-dlg ul')), 'ul');
+  check(Boolean(document.querySelector('.jp-dlg ul')), '25 翻回最新仍是展开', 'ul');
+
   /* 切到别的会话再切回来：展开状态跟着这个会话，不会丢 */
   T.put({ seatId: 'sess-q', dialog: null, pinnedUntil: Date.now() + 60_000 });
   T.putRecap('sess-q', { at: 900, title: '会话 Q', line: 'Q 的摘要', points: ['Q 的要点'] });
   await flush(80);
-  check('25 切到没看过展开的会话时默认收起', !document.querySelector('.jp-dlg ul'), 'ul');
+  check(!document.querySelector('.jp-dlg ul'), '25 切到没看过展开的会话时默认收起', 'ul');
   T.put({ seatId: 'sess-p' });
   await flush(80);
-  check('25 切回原来的会话，还是展开的', Boolean(document.querySelector('.jp-dlg ul')), 'ul');
+  check(Boolean(document.querySelector('.jp-dlg ul')), '25 切回原来的会话，还是展开的', 'ul');
   await click(document.querySelector('.jp-dlg-line'));
   await flush(60);
-  check('25 手动收起', !document.querySelector('.jp-dlg ul'), 'ul');
+  check(!document.querySelector('.jp-dlg ul'), '25 手动收起', 'ul');
   T.put({ seatId: 'sess-q' });
   await flush(80);
-  check('25 再切走：那个会话自己还是收起的', !document.querySelector('.jp-dlg ul'), 'ul');
+  check(!document.querySelector('.jp-dlg ul'), '25 再切走：那个会话自己还是收起的', 'ul');
   T.put({ seatId: 'sess-p' });
   await flush(80);
-  check('25 切回来：收起的状态也记住了', !document.querySelector('.jp-dlg ul'), 'ul');
-  check('25 翻页控件在卡片里面（标题那一行）', Boolean(document.querySelector('.jp-dlg-head .jp-pager')), 'head');
+  check(!document.querySelector('.jp-dlg ul'), '25 切回来：收起的状态也记住了', 'ul');
 
-  T.put({ dialog: null });
+  /* 26 摘要保留：默认关，只留最新一条；打开后按条数留 */
+  const setPrefs = (patch) => T.put({ prefs: Object.assign({}, T.peek().prefs, patch) });
+  setPrefs({ keep: false });
+  T.put({ seatId: 'sess-k', recaps: {}, dialog: null, pinnedUntil: Date.now() + 60_000 });
+  T.putRecap('sess-k', { at: 100, title: '会话 K', line: 'K 第一条', points: [] });
+  T.putRecap('sess-k', { at: 200, title: '会话 K', line: 'K 第二条', points: [] });
+  await flush(60);
+  check(T.peek().recaps['sess-k'].list.length === 1, '26 保留关着时只留最新一条', T.peek().recaps['sess-k'].list.length);
+  check(!document.querySelector('.jp-pager'), '26 保留关着时不显示翻页');
+  check(document.querySelector('.jp-dlg-line').textContent === 'K 第二条', '26 保留关着时显示最新那条', document.querySelector('.jp-dlg-line').textContent);
+
+  setPrefs({ keep: true, keepCount: 3 });
+  for (let i = 3; i <= 5; i += 1) T.putRecap('sess-k', { at: 100 * i, title: '会话 K', line: 'K 第' + i + '条', points: [] });
+  await flush(60);
+  check(T.peek().recaps['sess-k'].list.length === 3, '26 打开保留后按条数留 3 条', T.peek().recaps['sess-k'].list.length);
+  check(Boolean(document.querySelector('.jp-pager')), '26 打开保留后出现翻页');
+  check(document.querySelector('.jp-pager-count').textContent === '3/3', '26 页码是最新 3/3', document.querySelector('.jp-pager-count').textContent);
+
+  /* 菜单里关掉保留：立刻裁到最新一条 */
+  const openPetMenu = async () => {
+    /* 先把可能开着的菜单关掉，再重新打开，保证状态确定 */
+    document.body.dispatchEvent(new win.MouseEvent('pointerdown', { bubbles: true }));
+    await flush(40);
+    document.querySelector('.jp-pet').dispatchEvent(new win.MouseEvent('contextmenu', { bubbles: true, clientX: 400, clientY: 300 }));
+    await flush(80);
+  };
+  await openPetMenu();
+  const keepRow = [...document.querySelectorAll('.jp-menu [role="menuitemcheckbox"]')].find((el) => el.textContent.indexOf('摘要保留') === 0);
+  check(Boolean(keepRow), '26 菜单里有「摘要保留」', 'row');
+  check(keepRow && keepRow.textContent.indexOf('开') >= 0, '26 菜单里显示当前是开', keepRow && keepRow.textContent);
+  check(Boolean(document.querySelector('[data-jp-keep-up]')) && Boolean(document.querySelector('[data-jp-keep-down]')), '26 打开时能看到「保留条数」和步进器');
+  await click(keepRow);
+  await flush(60);
+  check(T.peek().recaps['sess-k'].list.length === 1, '26 关掉保留后立刻只剩一条', T.peek().recaps['sess-k'].list.length);
+  check(!document.querySelector('[data-jp-keep-up]'), '26 关掉保留后步进器消失');
+  setPrefs({ keep: true, keepCount: 6 });
+
+  /* 27 摘要请求：等待中可以停止，停止/失败后可以重试 */
+  const realFetch = globalThis.fetch;
+  let summaryCalls = 0;
+  let lastSignal = null;
+  globalThis.fetch = (url, init) => {
+    const target = String(url);
+    if (target.indexOf('/summary') >= 0) {
+      summaryCalls += 1;
+      lastSignal = init && init.signal;
+      return new Promise((resolve, reject) => {
+        if (init && init.signal) {
+          init.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+        }
+      });
+    }
+    return realFetch(url, init);
+  };
+  setPrefs({ talk: true });
+  T.put({ traceAskAt: 0, recapError: null });
+  T.askRecap('sess-r', '会话 R');
+  await flush(120);
+  check(T.peek().traceAskAt > 0, '27 请求发出后进入等待中', T.peek().traceAskAt);
+  await openPetMenu();
+  const stopBtn = document.querySelector('[data-jp-stop]');
+  check(Boolean(stopBtn), '27 等待中菜单里有「停止」', 'stop');
+  check(/已等 \d+ 秒/.test(document.body.textContent), '27 等待中显示等待秒数', document.body.textContent.match(/已等 \d+ 秒[^\n]{0,6}/));
+  await click(stopBtn);
+  await flush(150);
+  check(Boolean(lastSignal && lastSignal.aborted), '27 点了停止就中止请求');
+  check(T.peek().traceAskAt === 0, '27 停止后不再显示等待中', T.peek().traceAskAt);
+  check(T.peek().recapError && T.peek().recapError.reason === 'stopped', '27 停止后记成已停止', JSON.stringify(T.peek().recapError));
+  const retryBtn = document.querySelector('[data-jp-retry]');
+  check(Boolean(retryBtn), '27 停止后菜单里换成「重试」', 'retry');
+  const beforeRetry = summaryCalls;
+  await click(retryBtn);
+  await flush(150);
+  check(summaryCalls === beforeRetry + 1, '27 重试会重新发一次请求', summaryCalls + '/' + beforeRetry);
+  check(T.peek().traceAskAt > 0, '27 重试后回到等待中', T.peek().traceAskAt);
+  T.stopRecap();
+  await flush(120);
+  globalThis.fetch = realFetch;
+  T.put({ dialog: null, traceAskAt: 0, recapError: null });
 }
 
 const failed = results.filter((r) => !r.ok);
