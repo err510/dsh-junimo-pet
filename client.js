@@ -1297,15 +1297,13 @@ window.__ModuleLoader__.load({
 .jp-menu .jp-menu-label{padding:6px 7px 1px;color:#5c7040;font-weight:500}
 .jp-dlg{position:fixed;z-index:6;width:max-content;max-width:260px;padding:7px 11px 8px;background:#fdf3d8;border:2px solid #7a4a21;box-shadow:inset 0 0 0 2px #e8c98f,3px 3px 0 rgba(24,34,14,.25);color:#3a2418;font-family:'JunimoPixel',ui-monospace,SFMono-Regular,Menlo,"PingFang SC",monospace;font-weight:400;line-height:1.5;text-align:left;pointer-events:auto;cursor:pointer;-webkit-font-smoothing:none;animation:jp-fade .16s steps(2,end)}
 .jp-dlg-hidden{visibility:hidden}
-.jp-dlg-x{position:absolute;right:0;top:0;width:16px;height:16px;padding:0;border:0;background:#e8c98f;color:#5c3a18;font:inherit;line-height:15px;text-align:center;cursor:pointer;pointer-events:auto}
-.jp-dlg-x:hover{background:#d3a967}
-.jp-dlg-copy{position:absolute;right:17px;top:0;width:16px;height:16px;padding:0;border:0;background:#e8c98f;color:#5c3a18;display:flex;align-items:center;justify-content:center;cursor:pointer;pointer-events:auto}
-.jp-dlg-copy:hover{background:#d3a967}
+.jp-dlg-acts{display:flex;justify-content:flex-end;align-items:center;gap:2px;height:16px;margin:0 0 3px}
+.jp-dlg-x,.jp-dlg-copy{width:16px;height:16px;padding:0;border:0;background:#e8c98f;color:#5c3a18;font:inherit;line-height:15px;text-align:center;cursor:pointer;pointer-events:auto;display:flex;align-items:center;justify-content:center}
+.jp-dlg-x:hover,.jp-dlg-copy:hover{background:#d3a967}
 .jp-dlg-copy-done{background:#c3dc94;color:#33501a}
-.jp-dlg-has-copy .jp-dlg-title{padding-right:34px}
-.jp-dlg-has-copy.jp-dlg-no-title .jp-dlg-line{padding-right:34px}
-.jp-dlg-title{font-weight:600;color:#5c3a18;padding-right:14px;margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.jp-dlg-line{white-space:normal;word-break:break-word;padding-right:14px}
+
+.jp-dlg-title{font-weight:600;color:#5c3a18;margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.jp-dlg-line{white-space:normal;word-break:break-word}
 .jp-dlg ul{margin:5px 0 0;padding:0;list-style:none}
 .jp-dlg li{margin:1px 0;padding-left:10px;text-indent:-10px}
 .jp-dlg li:before{content:'·';margin-right:4px;color:#8a5a2b}
@@ -1391,11 +1389,7 @@ window.__ModuleLoader__.load({
       return h(
         'div',
         {
-          className:
-            'jp-dlg' +
-            (canCopy ? ' jp-dlg-has-copy' : '') +
-            (canCopy && !title ? ' jp-dlg-no-title' : '') +
-            (visible ? '' : ' jp-dlg-hidden'),
+          className: 'jp-dlg' + (canCopy ? ' jp-dlg-has-copy' : '') + (visible ? '' : ' jp-dlg-hidden'),
           ref: refEl,
           'data-junimo-dialog': '',
           role: 'status',
@@ -1407,72 +1401,77 @@ window.__ModuleLoader__.load({
             onToggle();
           },
         },
+        /* 按钮单独一行：标题、摘要、要点都不用给它们让位 */
         h(
-          'button',
-          {
-            type: 'button',
-            className: 'jp-dlg-x',
-            'data-jp-close': '',
-            'aria-label': '关闭',
-            /* stop both the click and the pointerdown: the latter would
-               otherwise bubble to the pet and re-pin the card we just closed */
-            onPointerDown: (e) => e.stopPropagation(),
-            onClick: (e) => {
-              e.stopPropagation();
-              onClose();
-            },
-          },
-          '×',
-        ),
-        canCopy
-          ? h(
-              'button',
-              {
-                type: 'button',
-                className: 'jp-dlg-copy' + (copied ? ' jp-dlg-copy-done' : ''),
-                'data-jp-copy': '',
-                'aria-label': copied ? '已复制' : '复制摘要',
-                title: copied ? '已复制' : '复制摘要',
-                onPointerDown: (e) => e.stopPropagation(),
-                onClick: (e) => {
-                  e.stopPropagation();
-                  copyText(recapText(line, items)).then((ok) => {
-                    if (!ok) return;
-                    setCopied(true);
-                    window.setTimeout(() => setCopied(false), 1200);
-                  });
+          'div',
+          { className: 'jp-dlg-acts' },
+          canCopy
+            ? h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'jp-dlg-copy' + (copied ? ' jp-dlg-copy-done' : ''),
+                  'data-jp-copy': '',
+                  'aria-label': copied ? '已复制' : '复制摘要',
+                  title: copied ? '已复制' : '复制摘要',
+                  onPointerDown: (e) => e.stopPropagation(),
+                  onClick: (e) => {
+                    e.stopPropagation();
+                    copyText(recapText(line, items)).then((ok) => {
+                      if (!ok) return;
+                      setCopied(true);
+                      window.setTimeout(() => setCopied(false), 1200);
+                    });
+                  },
                 },
+                copied
+                  ? h(
+                      'svg',
+                      { viewBox: '0 0 8 8', width: '10', height: '10', 'aria-hidden': 'true', focusable: 'false' },
+                      h('path', {
+                        d: 'M1.4 4.2 3.2 6 6.6 1.8',
+                        fill: 'none',
+                        stroke: 'currentColor',
+                        'stroke-width': '1.4',
+                        'stroke-linecap': 'square',
+                      }),
+                    )
+                  : h(
+                      'svg',
+                      { viewBox: '0 0 8 8', width: '10', height: '10', 'aria-hidden': 'true', focusable: 'false' },
+                      h('path', {
+                        d: 'M3 1.6 H6.4 V4.6',
+                        fill: 'none',
+                        stroke: 'currentColor',
+                        'stroke-width': '1.1',
+                      }),
+                      h('path', {
+                        d: 'M1.6 3.2 H4.8 V6.4 H1.6 Z',
+                        fill: 'none',
+                        stroke: 'currentColor',
+                        'stroke-width': '1.1',
+                      }),
+                    ),
+              )
+            : null,
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'jp-dlg-x',
+              'data-jp-close': '',
+              'aria-label': '关闭',
+              /* stop both the click and the pointerdown: the latter would
+                 otherwise bubble to the pet and re-pin the card we just closed */
+              onPointerDown: (e) => e.stopPropagation(),
+              onClick: (e) => {
+                e.stopPropagation();
+                onClose();
               },
-              copied
-                ? h(
-                    'svg',
-                    { viewBox: '0 0 8 8', width: '10', height: '10', 'aria-hidden': 'true', focusable: 'false' },
-                    h('path', {
-                      d: 'M1.4 4.2 3.2 6 6.6 1.8',
-                      fill: 'none',
-                      stroke: 'currentColor',
-                      'stroke-width': '1.4',
-                      'stroke-linecap': 'square',
-                    }),
-                  )
-                : h(
-                    'svg',
-                    { viewBox: '0 0 8 8', width: '10', height: '10', 'aria-hidden': 'true', focusable: 'false' },
-                    h('path', {
-                      d: 'M3 1.6 H6.4 V4.6',
-                      fill: 'none',
-                      stroke: 'currentColor',
-                      'stroke-width': '1.1',
-                    }),
-                    h('path', {
-                      d: 'M1.6 3.2 H4.8 V6.4 H1.6 Z',
-                      fill: 'none',
-                      stroke: 'currentColor',
-                      'stroke-width': '1.1',
-                    }),
-                  ),
-            )
-          : null,
+            },
+            '×',
+          ),
+        ),
         title ? h('div', { className: 'jp-dlg-title' }, title) : null,
         h('div', { className: 'jp-dlg-line' }, line),
         open && items.length ? h('ul', null, items.map((p, i) => h('li', { key: i }, p))) : null,
