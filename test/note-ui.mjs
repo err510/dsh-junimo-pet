@@ -1512,6 +1512,20 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   T.putRecap('sess-p', { at: 500, title: '会话 P', line: '第五条', points: [] });
   await flush(40);
   check('25 停在最新页时直接跟着最新的走', document.querySelector('.jp-dlg-line').textContent === '第五条' && T.peek().recaps['sess-p'].index === 0);
+  /* 展开着翻页：保持展开，不用每次重新点 */
+  await click(document.querySelector('.jp-dlg-line'));
+  await flush(60);
+  check('25 点一下展开要点', Boolean(document.querySelector('.jp-dlg ul')), 'ul');
+  await click(document.querySelector('[data-jp-prev]'));
+  await flush(60);
+  check('25 翻页之后还是展开状态', Boolean(document.querySelector('.jp-dlg ul')), 'ul');
+  check('25 翻页之后换成了上一条', document.querySelector('.jp-dlg-line').textContent === '第四条', document.querySelector('.jp-dlg-line').textContent);
+  await click(document.querySelector('[data-jp-prev]'));
+  await flush(60);
+  check('25 再翻一页仍然展开', Boolean(document.querySelector('.jp-dlg ul')), 'ul');
+  await click(document.querySelector('[data-jp-next]'));
+  await flush(60);
+  check('25 翻回最新仍是展开', Boolean(document.querySelector('.jp-dlg ul')), 'ul');
   check('25 翻页控件在卡片里面（标题那一行）', Boolean(document.querySelector('.jp-dlg-head .jp-pager')), 'head');
 
   T.put({ dialog: null });

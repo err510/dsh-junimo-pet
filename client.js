@@ -2194,10 +2194,12 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
         const dismissed = state.dismissedAt || 0;
         const closedAt = state.closedAt || 0;
 
-        /* a new card always starts out pinned */
+        /* 换了一张卡（换了会话、摘要↔提醒）才收起；
+           同一张卡只是翻页，展开状态保持住，不用每次重新展开 */
+        const dlgCardId = alertDlg ? 'alert' : seatRecap ? 'recap:' + (seatId || '') : '';
         React.useEffect(() => {
-          if (dlgKey) setDlgOpen(false);
-        }, [dlgKey]);
+          if (dlgCardId) setDlgOpen(false);
+        }, [dlgCardId]);
 
         /* wake up exactly when the pin expires so the card can hide itself */
         React.useEffect(() => {
