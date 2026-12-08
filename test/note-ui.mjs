@@ -1390,6 +1390,28 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   check(resetFired === 1, 'Alt+Shift+J 同时通知便签复位', String(resetFired));
   window.removeEventListener('junimo-pet:reset-layout', onReset);
 
+  /* 拖完自愈：中心点被别的元素盖住时自动往下挪 */
+  const realFromPoint = document.elementFromPoint;
+  try {
+    const T = window.__junimoTestHooks;
+    document.elementFromPoint = () => document.body;
+    T.put({ prefs: Object.assign({}, T.peek().prefs, { x: 100, y: 10 }) });
+    await flush(60);
+    T.reach();
+    await flush(120);
+    const nudged = T.peek().prefs;
+    check(nudged.y > 10, '中心点被盖住时宠物自动往下挪', 'y 10 → ' + nudged.y);
+
+    document.elementFromPoint = () => document.querySelector('.jp-pet');
+    T.put({ prefs: Object.assign({}, T.peek().prefs, { x: 100, y: 10 }) });
+    await flush(60);
+    T.reach();
+    await flush(120);
+    check(T.peek().prefs.y === 10, '点得到就不动它', String(T.peek().prefs.y));
+  } finally {
+    document.elementFromPoint = realFromPoint;
+  }
+
   /* 只有 Alt+Shift+J 才触发，别抢普通按键 */
   window.__junimoTestHooks.put({ prefs: Object.assign({}, window.__junimoTestHooks.peek().prefs, { x: 240, y: 12 }) });
   await flush(60);

@@ -1876,6 +1876,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
         const onPointerUp = (event) => {
           const info = drag.current;
           drag.current = null;
+          if (info && info.moved) window.setTimeout(ensureReachable, 0);
           try {
             event.currentTarget.releasePointerCapture(event.pointerId);
           } catch (error) {
@@ -3747,6 +3748,28 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         }
 
         /* called whenever fresh staleness numbers arrive */
+        /* 拖完检查一下宠物中心点是不是还能被点到：被别的元素盖住就往下挪，
+           直到露出来为止（桌面壳的窗口顶栏拖动区是主要嫌疑） */
+        const ensureReachable = () => {
+          if (typeof document.elementFromPoint !== 'function') return;
+          let changed = false;
+          for (let i = 0; i < 8; i += 1) {
+            const prefs = store.get().prefs;
+            if (prefs.x == null || prefs.y == null) break;
+            const hit = document.elementFromPoint(prefs.x + prefs.size / 2, prefs.y + prefs.size / 2);
+            if (!hit) break;
+            const mine = hit.closest && hit.closest('.jp-pet, .jp-dlg, .jp-note, .jp-menu');
+            if (mine) break;
+            const maxY = Math.max(0, window.innerHeight - prefs.size - 4);
+            if (prefs.y >= maxY) break;
+            const next = Object.assign({}, prefs, { y: Math.min(maxY, prefs.y + 40) });
+            savePrefs(next);
+            store.set({ prefs: next });
+            changed = true;
+          }
+          return changed;
+        };
+
         function stallTick() {
           const current = store.get();
           const stuck = stalledSession(current);
@@ -3777,6 +3800,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
             clearAlert: clearAlertCard,
             peek: () => store.get(),
             put: (patch) => store.set(patch),
+            reach: ensureReachable,
           };
         }
 
