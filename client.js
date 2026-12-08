@@ -1377,13 +1377,14 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
 .jp-menu button{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:5px 7px;border:0;background:none;color:#22301a;font:inherit;text-align:left;cursor:pointer}
 .jp-menu button:hover,.jp-menu button:focus-visible{background:#dff0c4;outline:none}
 .jp-menu .jp-menu-value{color:#5c7040;font-weight:500}
-.jp-menu-step{display:flex;align-items:center;justify-content:space-between;padding:1px 7px 2px;color:#4a5338;font-weight:500}
-.jp-menu-step-label{font-size:11px}
+/* 和菜单其它行同一套：无边框、悬停淡绿、数字用菜单的次级文字色 */
+.jp-menu-step{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:5px 7px;color:#22301a}
+.jp-menu-step-label{font-weight:600}
 .jp-step{display:flex;align-items:center;gap:1px}
-.jp-step button{width:16px;height:16px;padding:0;border:2px solid #7a4a21;background:#e8c98f;color:#5c3a18;font:inherit;line-height:12px;cursor:pointer;pointer-events:auto}
-.jp-step button:hover:not(:disabled){background:#d3a967}
-.jp-step button:disabled{opacity:.35;cursor:default}
-.jp-step-value{min-width:18px;text-align:center;font-size:11px}
+.jp-menu .jp-step button{display:block;width:16px;height:16px;padding:0;border:0;background:none;color:#22301a;font:inherit;line-height:16px;text-align:center;cursor:pointer;pointer-events:auto}
+.jp-menu .jp-step button:hover:not(:disabled){background:#dff0c4}
+.jp-menu .jp-step button:disabled{opacity:.3;cursor:default}
+.jp-step-value{min-width:16px;text-align:center;color:#5c7040;font-weight:500}
 .jp-menu-act{display:block;width:calc(100% - 14px);margin:0 7px 3px;padding:2px 6px;border:2px solid #7a4a21;background:#e8c98f;color:#5c3a18;font:inherit;font-size:11px;text-align:center;cursor:pointer;pointer-events:auto}
 .jp-menu-act:hover{background:#d3a967}
 .jp-recap-status{margin:2px 7px 4px;padding:3px 5px;background:#f3f0e2;border-left:3px solid #8a9a6a;color:#4a5338;font-weight:500;line-height:1.35;word-break:break-all}
