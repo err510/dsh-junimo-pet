@@ -1408,14 +1408,14 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   const line = () => (document.querySelector('.jp-dlg-line') || {}).textContent;
   check(line() === '第二轮摘要', '22 新摘要显示在最上面', line());
   check(Boolean(document.querySelector('.jp-pager')), '22 有两条时出现翻页');
-  check((document.querySelector('.jp-pager-count') || {}).textContent === '1/2', '22 计数是 1/2');
+  check((document.querySelector('.jp-pager-count') || {}).textContent === '2/2', '22 最新一条的页码是 2/2（按时间顺序）');
   check(document.querySelector('[data-jp-prev]').disabled === false, '22 可以往前翻');
   check(document.querySelector('[data-jp-next]').disabled === true, '22 已经在最新，往后翻是灰的');
 
   await click(document.querySelector('[data-jp-prev]'));
   await flush(150);
   check(line() === '第一轮摘要', '22 往前翻看到上一轮摘要', line());
-  check((document.querySelector('.jp-pager-count') || {}).textContent === '2/2', '22 计数变 2/2');
+  check((document.querySelector('.jp-pager-count') || {}).textContent === '1/2', '22 往前翻页码变 1/2');
   check(!document.querySelector('.jp-dlg ul'), '22 翻页不会把卡片展开');
 
   await click(document.querySelector('[data-jp-next]'));
@@ -1492,6 +1492,7 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   T.putRecap('sess-p', { at: 300, title: '会话 P', line: '第三条', points: [] });
   await flush(40);
   check('25 最新页显示最新的一条', document.querySelector('.jp-dlg-line').textContent === '第三条', document.querySelector('.jp-dlg-line').textContent);
+  check('25 页码按时间顺序：最新的一条是 3/3', document.querySelector('.jp-pager-count').textContent === '3/3', document.querySelector('.jp-pager-count').textContent);
   await click(document.querySelector('[data-jp-prev]'));
   await flush(40);
   await click(document.querySelector('[data-jp-prev]'));
@@ -1500,7 +1501,7 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   T.putRecap('sess-p', { at: 400, title: '会话 P', line: '第四条', points: [] });
   await flush(40);
   check('25 来新摘要时不跳页：还停在同一条', document.querySelector('.jp-dlg-line').textContent === '第一条', document.querySelector('.jp-dlg-line').textContent);
-  check('25 页码顺延（2/3 → 3/4）', document.querySelector('.jp-pager-count').textContent === '3/4', document.querySelector('.jp-pager-count').textContent);
+  check('25 页码顺延（1/3 → 1/4，你还在同一条）', document.querySelector('.jp-pager-count').textContent === '1/4', document.querySelector('.jp-pager-count').textContent);
   check('25 「更新」箭头上出现小红点', Boolean(document.querySelector('[data-jp-next][data-fresh]')));
   await click(document.querySelector('[data-jp-next]'));
   await flush(40);

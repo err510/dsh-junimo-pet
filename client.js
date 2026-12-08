@@ -1445,7 +1445,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
 .jp-dlg-head{display:flex;align-items:center;gap:6px;margin-bottom:2px}
 .jp-dlg-acts{flex:0 0 auto;display:flex;align-items:center;gap:2px;height:16px;margin-left:auto;position:relative;right:-8px}
 .jp-dlg-head > .jp-dlg-title ~ .jp-dlg-acts{top:-6px}
-.jp-pager{flex:0 0 auto;display:flex;align-items:center;margin-left:2px;user-select:none}
+.jp-pager{flex:0 0 auto;display:flex;align-items:center;height:16px;user-select:none}
 .jp-pager-btn{position:relative;width:11px;height:16px;padding:0;border:0;background:none;color:#7a4a21;cursor:pointer;pointer-events:auto;display:flex;align-items:center;justify-content:center}
 .jp-pager-btn::before{content:'';display:block;width:0;height:0;border-top:3px solid transparent;border-bottom:3px solid transparent}
 .jp-pager-btn[data-jp-prev]::before{border-right:4px solid currentColor}
@@ -1564,7 +1564,8 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                 },
                 null,
               ),
-              h('span', { className: 'jp-pager-count' }, pager.index + 1 + '/' + pager.total),
+              /* 页码按时间顺序：1 = 最早的一条，数字越大越新（最新的一条 = total） */
+              h('span', { className: 'jp-pager-count' }, pager.total - pager.index + '/' + pager.total),
               h(
                 'button',
                 {
@@ -1604,10 +1605,10 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           'div',
           { className: 'jp-dlg-head' },
           title ? h('div', { className: 'jp-dlg-title' }, title) : null,
-          pagerNode,
           h(
             'div',
             { className: 'jp-dlg-acts' },
+            pagerNode,
           canCopy
             ? h(
                 'button',
