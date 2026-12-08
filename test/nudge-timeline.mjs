@@ -298,8 +298,10 @@ const check = (name, cond, detail) => { console.log((cond ? 'PASS  ' : 'FAIL  ')
   /* the approval appears */
   app.pending.set(new Map([['s1', { kind: 'tool', key: 'approval:1', sessionId: 's1' }]]));
   await advance(1000);
+  check('审批刚出现的那一秒先不出声（可能马上就被答掉了）', phrasesOf(app).length === 0, JSON.stringify(phrasesOf(app)));
+  await advance(1500);
   const first = phrasesOf(app);
-  check('审批出现时啾两声（approval）', first.length === 1 && first[0].kind === 'approval' && first[0].notes === 2, JSON.stringify(first));
+  check('两秒后还在等，才啾两声（approval）', first.length === 1 && first[0].kind === 'approval' && first[0].notes === 2, JSON.stringify(first));
   app.plays.length = 0;
   await advance(60000);
   check('60 秒时还没有催', callsOf(app).length === 0, 'calls=' + callsOf(app).length);
@@ -328,6 +330,22 @@ const check = (name, cond, detail) => { console.log((cond ? 'PASS  ' : 'FAIL  ')
   check('90 秒内不重复催', callsOf(app).length === 0, 'calls=' + callsOf(app).length);
   await advance(40000);
   check('再过 90 秒再催一次', callsOf(app).length === 1);
+}
+
+/* ---- scenario 1b: an approval answered within a second stays silent ---- */
+{
+  const app = await boot({ muted: false, size: 96, x: null, y: null, mood: false, talk: false });
+  app.status.set(new Map([['s1', { running: true, completionUnread: false }]]));
+  app.list.set({ ids: ['s1'], byId: { s1: { title: '祝尼魔插件' } } });
+  app.gesture();
+  await advance(1500);
+  await flushMicro();
+  app.plays.length = 0;
+  app.pending.set(new Map([['s1', { kind: 'tool', key: 'approval:auto', sessionId: 's1' }]]));
+  await advance(400);
+  app.pending.set(new Map());
+  await advance(4000);
+  check('自己就被答掉的审批不叫（不吵）', phrasesOf(app).length === 0, JSON.stringify(phrasesOf(app)));
 }
 
 /* ---- scenario 2: a session that keeps running with no state change ---- */

@@ -1091,6 +1091,27 @@ window.__ModuleLoader__.load({
       }
 
       const seen = new Map();
+      /* 「回复完了」也要等一下再喊：状态在长回合里会抖（true/false 反复），
+         抖一下就叫一声的话，你会听到一路啾啾啾 */
+      const doneTimers = new Map();
+      const DONE_GRACE = 1200;
+      const scheduleDone = (id) => {
+        if (doneTimers.has(id)) return;
+        const timer = window.setTimeout(() => {
+          doneTimers.delete(id);
+          const row = statusMap().get(id);
+          if (row && row.running) return;
+          onEvent('done', { id, title: sessionTitle(id) });
+        }, DONE_GRACE);
+        doneTimers.set(id, timer);
+      };
+      const cancelDone = (id) => {
+        const timer = doneTimers.get(id);
+        if (timer) {
+          window.clearTimeout(timer);
+          doneTimers.delete(id);
+        }
+      };
       /* which sessions are waiting / still working: read straight from the
          session list, no model involved */
       const pendingIds = new Set();
@@ -1137,11 +1158,9 @@ window.__ModuleLoader__.load({
           }
           /* only a real true->false transition is a finished reply: a session that
              was already running when we first looked never "finished" */
-          if (row.running === false && previous.running === true) {
-            onEvent('done', { id, title: sessionTitle(id) });
-          } else if (unread && !previous.unread && !running) {
-            onEvent('done', { id, title: sessionTitle(id) });
-          }
+          if (running) cancelDone(id);
+          else if (row.running === false && previous.running === true) scheduleDone(id);
+          else if (unread && !previous.unread) scheduleDone(id);
           seen.set(id, { running, key, unread });
         });
 
@@ -3786,6 +3805,9 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         store.set({ pinnedUntil: now + (ms || 12000), dismissedAt: now, closedAt: 0 });
       }
       let lastRecapAt = 0;
+      /* 审批的叫声要等一下再发：自动答掉的审批（< 2 秒）不该吵你 */
+      let approvalChirp = 0;
+      const APPROVAL_CHIRP_DELAY = 2000;
 
       const register = () => {
         ensureFont();
@@ -3799,7 +3821,12 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
           if (kind === 'approval') {
             store.set({ pose: 'alert' });
             emoter.show('alert', { sticky: true });
-            if (!store.get().prefs.muted) Voice.play('approval');
+            /* 先等两秒：审批要是自己就答掉了，这一声就不叫了 */
+            if (approvalChirp) window.clearTimeout(approvalChirp);
+            approvalChirp = window.setTimeout(() => {
+              approvalChirp = 0;
+              if (store.get().pending > 0 && !store.get().prefs.muted) Voice.play('approval');
+            }, APPROVAL_CHIRP_DELAY);
           } else if (kind === 'sync') {
             const count = payload && typeof payload.count === 'number' ? payload.count : 0;
             const busy = payload && typeof payload.running === 'number' ? payload.running : 0;
@@ -3814,6 +3841,10 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
             });
             /* the "!" belongs to a waiting approval: it stays up until the
                approval is actually gone, whatever else the pet emotes about */
+            if (count === 0 && approvalChirp) {
+              window.clearTimeout(approvalChirp);
+              approvalChirp = 0;
+            }
             if (count === 0 && current.emote && current.emote.id === 'alert') emoter.clear();
             else if (count > 0 && (!current.emote || current.emote.id !== 'alert')) emoter.show('alert', { sticky: true });
             /* only a real change withdraws a reminder: the count or the running

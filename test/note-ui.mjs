@@ -1468,6 +1468,8 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   T.put({ dialog: null });
   await flush(150);
   check(line() === 'A 的摘要', '24 提醒撤掉，当前会话的摘要自己回来', line());
+  check(Boolean(document.querySelector('.jp-dlg-copy')), '24 回来的摘要卡片带复制按钮');
+  check(Boolean(document.querySelector('.jp-dlg-title')), '24 回来的摘要卡片带会话名');
 }
 
 const failed = results.filter((r) => !r.ok);
