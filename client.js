@@ -2194,11 +2194,14 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
         const dismissed = state.dismissedAt || 0;
         const closedAt = state.closedAt || 0;
 
-        /* 换了一张卡（换了会话、摘要↔提醒）才收起；
-           同一张卡只是翻页，展开状态保持住，不用每次重新展开 */
+        /* 展开/收起是「这张卡」的状态，不是一次性动作：
+           每个会话各记各的，切走再切回来还是原样（误点、看一眼就回来都不丢）。
+           只有从没点过的会话才默认收起。 */
         const dlgCardId = alertDlg ? 'alert' : seatRecap ? 'recap:' + (seatId || '') : '';
+        const openMemo = React.useRef({});
         React.useEffect(() => {
-          if (dlgCardId) setDlgOpen(false);
+          if (!dlgCardId) return;
+          setDlgOpen(Boolean(openMemo.current[dlgCardId]));
         }, [dlgCardId]);
 
         /* wake up exactly when the pin expires so the card can hide itself */
@@ -2352,7 +2355,12 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                 kind: dlg.kind || '',
                 pager: pager,
                 open: dlgOpen,
-                onToggle: () => setDlgOpen((open) => !open),
+                onToggle: () =>
+                  setDlgOpen((open) => {
+                    const next = !open;
+                    if (dlgCardId) openMemo.current[dlgCardId] = next;
+                    return next;
+                  }),
                 onClose: () => {
                   const now = Date.now();
                   store.set({ pinnedUntil: now, dismissedAt: now, closedAt: now });

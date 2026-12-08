@@ -1526,6 +1526,23 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   await click(document.querySelector('[data-jp-next]'));
   await flush(60);
   check('25 翻回最新仍是展开', Boolean(document.querySelector('.jp-dlg ul')), 'ul');
+  /* 切到别的会话再切回来：展开状态跟着这个会话，不会丢 */
+  T.put({ seatId: 'sess-q', dialog: null, pinnedUntil: Date.now() + 60_000 });
+  T.putRecap('sess-q', { at: 900, title: '会话 Q', line: 'Q 的摘要', points: ['Q 的要点'] });
+  await flush(80);
+  check('25 切到没看过展开的会话时默认收起', !document.querySelector('.jp-dlg ul'), 'ul');
+  T.put({ seatId: 'sess-p' });
+  await flush(80);
+  check('25 切回原来的会话，还是展开的', Boolean(document.querySelector('.jp-dlg ul')), 'ul');
+  await click(document.querySelector('.jp-dlg-line'));
+  await flush(60);
+  check('25 手动收起', !document.querySelector('.jp-dlg ul'), 'ul');
+  T.put({ seatId: 'sess-q' });
+  await flush(80);
+  check('25 再切走：那个会话自己还是收起的', !document.querySelector('.jp-dlg ul'), 'ul');
+  T.put({ seatId: 'sess-p' });
+  await flush(80);
+  check('25 切回来：收起的状态也记住了', !document.querySelector('.jp-dlg ul'), 'ul');
   check('25 翻页控件在卡片里面（标题那一行）', Boolean(document.querySelector('.jp-dlg-head .jp-pager')), 'head');
 
   T.put({ dialog: null });
