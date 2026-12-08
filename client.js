@@ -1512,21 +1512,20 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
 .jp-menu .jp-menu-label{padding:6px 7px 1px;color:#5c7040;font-weight:500}
 .jp-dlg{position:fixed;z-index:6;width:max-content;max-width:260px;padding:7px 11px 8px;background:#fdf3d8;border:2px solid #7a4a21;box-shadow:inset 0 0 0 2px #e8c98f,3px 3px 0 rgba(24,34,14,.25);color:#3a2418;font-family:'JunimoPixel',ui-monospace,SFMono-Regular,Menlo,"PingFang SC",monospace;font-weight:400;line-height:1.5;text-align:left;pointer-events:auto;cursor:pointer;-webkit-font-smoothing:none;animation:jp-fade .16s steps(2,end)}
 .jp-dlg-hidden{visibility:hidden}
-.jp-dlg{display:flex;flex-direction:column}
+.jp-dlg{display:flex;flex-direction:column;box-sizing:border-box}
 .jp-dlg-body{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain}
 .jp-dlg-grip{position:absolute;width:12px;height:12px;z-index:2;pointer-events:auto}
 .jp-dlg-grip:hover{background:rgba(122,74,33,.22)}
-.jp-dlg-grip-n{left:12px;right:12px;top:-2px;width:auto;height:7px;cursor:ns-resize}
-.jp-dlg-grip-s{left:12px;right:12px;bottom:-2px;width:auto;height:7px;cursor:ns-resize}
-.jp-dlg-grip-w{top:12px;bottom:12px;left:-2px;width:7px;height:auto;cursor:ew-resize}
-.jp-dlg-grip-e{top:12px;bottom:12px;right:-2px;width:7px;height:auto;cursor:ew-resize}
+.jp-dlg-grip-n{left:14px;right:14px;top:0;width:auto;height:6px;cursor:ns-resize}
+.jp-dlg-grip-s{left:14px;right:14px;bottom:0;width:auto;height:6px;cursor:ns-resize}
+.jp-dlg-grip-w{top:14px;bottom:14px;left:0;width:6px;height:auto;cursor:ew-resize}
+.jp-dlg-grip-e{top:14px;bottom:14px;right:0;width:6px;height:auto;cursor:ew-resize}
 .jp-dlg-grip-nw{left:0;top:0;cursor:nwse-resize}
 .jp-dlg-grip-ne{right:0;top:0;cursor:nesw-resize}
 .jp-dlg-grip-sw{left:0;bottom:0;cursor:nesw-resize}
 .jp-dlg-grip-se{right:0;bottom:0;cursor:nwse-resize}
 .jp-dlg-head{display:flex;align-items:center;gap:6px;margin-bottom:2px}
-.jp-dlg-acts{flex:0 0 auto;display:flex;align-items:center;gap:2px;height:16px;margin-left:auto;position:relative;right:-8px}
-.jp-dlg-head > .jp-dlg-title ~ .jp-dlg-acts{top:-6px}
+.jp-dlg-acts{flex:0 0 auto;display:flex;align-items:center;gap:2px;height:16px;margin-left:auto}
 .jp-pager{flex:0 0 auto;display:flex;align-items:center;height:16px;user-select:none}
 .jp-pager-btn{position:relative;width:11px;height:16px;padding:0;border:0;background:none;color:#7a4a21;cursor:pointer;pointer-events:auto;display:flex;align-items:center;justify-content:center}
 .jp-pager-btn::before{content:'';display:block;width:0;height:0;border-top:3px solid transparent;border-bottom:3px solid transparent}

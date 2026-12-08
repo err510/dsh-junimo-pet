@@ -1290,10 +1290,10 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   check(!/\.jp-dlg-no-title/.test(styleText), '不再有「正文让位」的补丁类');
   /* 按钮贴着右上角：相对定位往上/往右各挪一点，但不影响布局 */
   check(
-    /\.jp-dlg-acts\{[^}]*position:relative/.test(styleText) && /\.jp-dlg-acts\{[^}]*right:-8px/.test(styleText),
-    '按钮组往右上角挪（position:relative + right:-8px）',
+    /\.jp-dlg-acts\{[^}]*margin-left:auto/.test(styleText) && !/\.jp-dlg-acts\{[^}]*right:-8px/.test(styleText),
+    '按钮组靠右对齐，但不再用负偏移（负偏移会让卡片多出 8px 横向溢出）',
   );
-  check(/\.jp-dlg-head > \.jp-dlg-title ~ \.jp-dlg-acts\{[^}]*top:-6px/.test(styleText), '有标题时才把按钮再往上提 6px');
+  check(!/\.jp-dlg-head > \.jp-dlg-title ~ \.jp-dlg-acts\{top:-6px\}/.test(styleText), '不再把按钮组往上提 6px');
   check(!document.querySelector('.jp-dlg ul'), '20 默认收起，要点不显示');
 
   await click(document.querySelector('.jp-dlg-copy'));
