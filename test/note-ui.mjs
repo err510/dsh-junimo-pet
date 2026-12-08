@@ -1267,8 +1267,10 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   check(Boolean(card), '20 摘要卡片渲染出来了');
   check(Boolean(card && card.className.includes('jp-dlg-has-copy')), '摘要有复制按钮的排版类', card ? card.className : '');
   check(Boolean(document.querySelector('.jp-dlg-copy')), '摘要卡片上有复制按钮');
-  /* 按钮和标题同一行：卡片第一个孩子是 .jp-dlg-head，里面是标题 + 按钮组 */
-  const head = card && card.firstElementChild;
+  /* 按钮和标题同一行：卡片内容区（.jp-dlg-body）的第一个孩子是 .jp-dlg-head，
+     里面是标题 + 按钮组；卡片本身还有四角的拖动把手 */
+  const body = card && card.querySelector('.jp-dlg-body');
+  const head = body && body.firstElementChild;
   const acts = head && head.querySelector('.jp-dlg-acts');
   check(Boolean(head && head.className.includes('jp-dlg-head')), '第一行是「标题 + 按钮」那一行', head ? head.className : 'none');
   check(Boolean(head && head.querySelector('.jp-dlg-title')), '标题和按钮在同一行', head ? head.textContent : 'none');
@@ -1278,9 +1280,9 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
     acts ? [...acts.children].map((b) => b.className).join(' | ') : 'none',
   );
   check(
-    Boolean(card) && card.children[1] && card.children[1].className.includes('jp-dlg-line'),
+    Boolean(body) && body.children[1] && body.children[1].className.includes('jp-dlg-line'),
     '摘要不在那一行里（它是下一个兄弟节点）',
-    card && card.children[1] ? card.children[1].className : 'none',
+    body && body.children[1] ? body.children[1].className : 'none',
   );
   const styleText = [...document.querySelectorAll('style')].map((el) => el.textContent || '').join('\n');
   check(/\.jp-dlg-title\{[^}]*flex:1 1 auto/.test(styleText) && /\.jp-dlg-title\{[^}]*min-width:0/.test(styleText), '标题可收缩（flex:1 + min-width:0），省略号才出得来');
@@ -1646,6 +1648,63 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   check(T.peek().traceAskAt === 0, '27b 成功后不再显示等待中', T.peek().traceAskAt);
   globalThis.fetch = realFetch;
   T.put({ dialog: null, traceAskAt: 0, recapError: null });
+
+  /* 26b 改保留条数立刻生效 */
+  setPrefs({ keep: true, keepCount: 6 });
+  T.put({ seatId: 'sess-t', recaps: {}, dialog: null, pinnedUntil: Date.now() + 60_000, dismissedAt: 0, closedAt: 0 });
+  for (let i = 1; i <= 6; i += 1) T.putRecap('sess-t', { at: i * 100, title: '会话 T', line: 'T' + i, points: [] });
+  await flush(60);
+  check(T.peek().recaps['sess-t'].list.length === 6, '26b 先存满 6 条', T.peek().recaps['sess-t'].list.length);
+  await openPetMenu();
+  const keepDown = document.querySelector('[data-jp-keep-down]');
+  check(Boolean(keepDown), '26b 菜单里有「−」', 'down');
+  await click(keepDown);
+  await flush(80);
+  check(T.peek().prefs.keepCount === 5, '26b 条数减到 5', T.peek().prefs.keepCount);
+  check(T.peek().recaps['sess-t'].list.length === 5, '26b 立刻裁掉多出来的一条（不用重启）', T.peek().recaps['sess-t'].list.length);
+  await click(document.querySelector('[data-jp-keep-up]'));
+  await flush(80);
+  check(T.peek().prefs.keepCount === 6, '26b 条数加回 6', T.peek().prefs.keepCount);
+
+  /* 28 摘要卡片：固定宽高 + 四角拖动 + 记住 */
+  T.put({ dialog: null, seatId: 'sess-z', recaps: {}, pinnedUntil: Date.now() + 60_000, dismissedAt: 0, closedAt: 0 });
+  setPrefs({ cardW: 0, cardH: 0 });
+  T.putRecap('sess-z', { at: 1000, title: '会话 Z', line: 'Z 的摘要', points: ['要点一'] });
+  await flush(80);
+  check(document.querySelectorAll('.jp-dlg-grip').length === 4, '28 摘要卡片四角都有拖动把手', document.querySelectorAll('.jp-dlg-grip').length);
+  const gripSe = document.querySelector('.jp-dlg-grip-se');
+  gripSe.dispatchEvent(new win.MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 100, clientY: 100 }));
+  await flush(20);
+  window.dispatchEvent(new win.MouseEvent('pointermove', { bubbles: true, clientX: 190, clientY: 150 }));
+  await flush(20);
+  window.dispatchEvent(new win.MouseEvent('pointerup', { bubbles: true, clientX: 190, clientY: 150 }));
+  await flush(60);
+  check(T.peek().prefs.cardW > 0 && T.peek().prefs.cardH > 0, '28 拖动后记住了宽高', JSON.stringify({ w: T.peek().prefs.cardW, h: T.peek().prefs.cardH }));
+  const sized = document.querySelector('.jp-dlg');
+  check(/width:\s*\d+px/.test(sized.getAttribute('style') || ''), '28 卡片按记住的宽度渲染', sized.getAttribute('style'));
+  check(/height:\s*\d+px/.test(sized.getAttribute('style') || ''), '28 卡片按记住的高度渲染', sized.getAttribute('style'));
+  check(Boolean(document.querySelector('.jp-dlg-body')), '28 内容有独立滚动容器（改高度不会把标题顶出去）');
+  /* 提醒卡片不给把手 */
+  T.put({ dialog: { title: '会话 Z', line: '有 1 个待审批', points: [], at: Date.now(), kind: 'alert' } });
+  await flush(80);
+  check(document.querySelectorAll('.jp-dlg-grip').length === 0, '28 提醒卡片没有拖动把手', document.querySelectorAll('.jp-dlg-grip').length);
+  T.put({ dialog: null, seatId: 'sess-z' });
+  await flush(60);
+
+  /* 29 状态块里的动作按钮：结构上属于状态块，不是菜单里另起一行 */
+  setPrefs({ talk: true });
+  T.put({ traceAskAt: Date.now(), recapError: null });
+  await openPetMenu();
+  const statusBlock = document.querySelector('.jp-recap-status');
+  check(Boolean(statusBlock), '29 有状态块');
+  check(Boolean(statusBlock && statusBlock.querySelector('[data-jp-stop]')), '29 停止按钮长在状态块里', statusBlock && statusBlock.innerHTML.slice(0, 60));
+  check(Boolean(statusBlock && statusBlock.className.includes('jp-recap-actionable')), '29 可操作时状态块有强调色', statusBlock && statusBlock.className);
+  T.put({ traceAskAt: 0, recapError: { at: Date.now(), reason: 'stopped', message: '' } });
+  await flush(80);
+  const statusBlock2 = document.querySelector('.jp-recap-status');
+  check(Boolean(statusBlock2 && statusBlock2.querySelector('[data-jp-retry]')), '29 重试按钮也长在状态块里');
+  check(Boolean(document.querySelector('.jp-menu')) && getComputedStyle(document.querySelector('.jp-menu')).overflowX === 'hidden', '29 菜单不出现横向滚动条', document.querySelector('.jp-menu') && getComputedStyle(document.querySelector('.jp-menu')).overflowX);
+  T.put({ traceAskAt: 0, recapError: null, dialog: null });
 }
 
 const failed = results.filter((r) => !r.ok);

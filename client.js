@@ -803,6 +803,9 @@ window.__ModuleLoader__.load({
         /* 摘要保留：默认关，只留最新的一条；打开后按 keepCount 留几条 */
         keep: false,
         keepCount: 6,
+        /* 摘要卡片自己记住的宽高（0 = 跟着内容自适应） */
+        cardW: 0,
+        cardH: 0,
       };
       try {
         const raw = window.localStorage.getItem(STORE_KEY);
@@ -820,6 +823,8 @@ window.__ModuleLoader__.load({
 
           /* off unless the user turned it on AND picked a model */
           talk: parsed.talk === true && Boolean(parsed.aiProvider) && Boolean(parsed.aiModel),
+          cardW: typeof parsed.cardW === 'number' && parsed.cardW >= 180 && parsed.cardW <= 560 ? Math.round(parsed.cardW) : 0,
+          cardH: typeof parsed.cardH === 'number' && parsed.cardH >= 56 && parsed.cardH <= 520 ? Math.round(parsed.cardH) : 0,
           keep: parsed.keep === true,
           keepCount: typeof parsed.keepCount === 'number' && parsed.keepCount >= 2 && parsed.keepCount <= 10 ? Math.round(parsed.keepCount) : base.keepCount,
           aiProvider: typeof parsed.aiProvider === 'string' ? parsed.aiProvider : '',
@@ -1047,13 +1052,16 @@ window.__ModuleLoader__.load({
       return next;
     }
 
-    /* 关掉「摘要保留」时，每个会话只留最新的一条 */
-    function trimRecaps(recaps) {
+    /* 按当前保留设置裁剪已经存在的摘要（改条数、关掉保留都要立刻生效） */
+    function trimRecaps(recaps, limit) {
+      const n = Math.max(1, Math.round(Number(limit) || 1));
       const out = {};
       Object.keys(recaps || {}).forEach((id) => {
         const bag = recaps[id];
         if (!bag || !Array.isArray(bag.list) || !bag.list.length) return;
-        out[id] = { list: bag.list.slice(0, 1), index: 0, seenAt: bag.seenAt || 0, freshAt: 0 };
+        const list = bag.list.slice(0, n);
+        const index = Math.min(Math.max(0, bag.index || 0), list.length - 1);
+        out[id] = { list, index, seenAt: bag.seenAt || 0, freshAt: index > 0 ? bag.freshAt || 0 : 0 };
       });
       return out;
     }
@@ -1168,9 +1176,25 @@ window.__ModuleLoader__.load({
           const list = ctx.sessions && ctx.sessions.list && ctx.sessions.list.getSnapshot
             ? ctx.sessions.list.getSnapshot()
             : null;
-          const row = list && list.byId ? list.byId[id] : null;
-          if (!row) return '';
-          return row.title || row.displayTitle || '';
+          if (!list || !list.byId) return '';
+          /* 会话 id 在浏览器里有两种写法（uuid / session-uuid），
+             列表的键用哪种都得能查到，否则卡片上就只剩一串 id */
+          const raw = String(id == null ? '' : id);
+          const keys = [raw, raw.replace(/^session-/, ''), 'session-' + raw.replace(/^session-/, '')];
+          const byId = list.byId;
+          const lookup = (key) => {
+            if (!key) return null;
+            if (typeof byId.get === 'function') return byId.get(key) || null;
+            return byId[key] || null;
+          };
+          for (let i = 0; i < keys.length; i += 1) {
+            const row = lookup(keys[i]);
+            if (row) {
+              const name = row.title || row.displayTitle || row.name || '';
+              if (name) return String(name);
+            }
+          }
+          return '';
         } catch (error) {
           return '';
         }
@@ -1373,7 +1397,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
 @keyframes jp-blink{0%,93%,100%{transform:scaleY(1)}96%{transform:scaleY(.1)}}
 .jp-bubble-svg{position:absolute;left:50%;bottom:calc(100% + 3px);transform:translateX(-50%);transform-origin:50% 100%;pointer-events:none;filter:drop-shadow(2px 2px 0 rgba(24,34,14,.25));animation:jp-pop .26s steps(2,end)}
 @keyframes jp-pop{0%{transform:translateX(-50%) scale(.5);opacity:0}100%{transform:translateX(-50%) scale(1);opacity:1}}
-.jp-menu{font-family:'JunimoPixel',ui-monospace,SFMono-Regular,Menlo,"PingFang SC",monospace;-webkit-font-smoothing:none;position:absolute;left:50%;bottom:calc(100% + 14px);transform:translateX(-50%);min-width:150px;max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px);overflow-y:auto;overscroll-behavior:contain;padding:6px;box-sizing:border-box;background:#fffdf2;border:2px solid #2c4416;box-shadow:3px 3px 0 rgba(24,34,14,.3);font-weight:600;font-size:12px;line-height:1.4;z-index:12;pointer-events:auto;text-align:left}
+.jp-menu{overflow-x:hidden;font-family:'JunimoPixel',ui-monospace,SFMono-Regular,Menlo,"PingFang SC",monospace;-webkit-font-smoothing:none;position:absolute;left:50%;bottom:calc(100% + 14px);transform:translateX(-50%);min-width:150px;max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px);overflow-y:auto;overscroll-behavior:contain;padding:6px;box-sizing:border-box;background:#fffdf2;border:2px solid #2c4416;box-shadow:3px 3px 0 rgba(24,34,14,.3);font-weight:600;font-size:12px;line-height:1.4;z-index:12;pointer-events:auto;text-align:left}
 .jp-menu button{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:5px 7px;border:0;background:none;color:#22301a;font:inherit;text-align:left;cursor:pointer}
 .jp-menu button:hover,.jp-menu button:focus-visible{background:#dff0c4;outline:none}
 .jp-menu .jp-menu-value{color:#5c7040;font-weight:500}
@@ -1385,9 +1409,11 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
 .jp-menu .jp-step button:hover:not(:disabled){background:#dff0c4}
 .jp-menu .jp-step button:disabled{opacity:.3;cursor:default}
 .jp-step-value{min-width:16px;text-align:center;color:#5c7040;font-weight:500}
-.jp-menu-act{display:block;width:calc(100% - 14px);margin:0 7px 3px;padding:2px 6px;border:2px solid #7a4a21;background:#e8c98f;color:#5c3a18;font:inherit;font-size:11px;text-align:center;cursor:pointer;pointer-events:auto}
-.jp-menu-act:hover{background:#d3a967}
-.jp-recap-status{margin:2px 7px 4px;padding:3px 5px;background:#f3f0e2;border-left:3px solid #8a9a6a;color:#4a5338;font-weight:500;line-height:1.35;word-break:break-all}
+.jp-recap-status{margin:2px 7px 4px;padding:3px 6px 2px;background:#f3f0e2;border-left:3px solid #8a9a6a;color:#4a5338;font-weight:500;line-height:1.35;word-break:break-all}
+.jp-recap-status.jp-recap-actionable{border-left-color:#c8541e}
+.jp-recap-text{word-break:break-all}
+.jp-menu .jp-recap-act{display:block;width:100%;margin:3px 0 0;padding:3px 0 1px;border:0;border-top:1px dashed #cbbfa2;background:none;color:#8a3a12;font:inherit;font-weight:600;text-align:right;cursor:pointer;pointer-events:auto}
+.jp-menu .jp-recap-act:hover,.jp-menu .jp-recap-act:focus-visible{background:#f6e3c9;outline:none}
 .jp-recap-error{margin:2px 7px 4px;padding:3px 5px;background:#ffe9e3;border-left:3px solid #d4553b;color:#8a2f1c;font-weight:500;line-height:1.35;word-break:break-all}
 .jp-note{position:fixed;z-index:9;display:flex;flex-direction:column;gap:6px;box-sizing:border-box;padding:8px;background:#fdf3d8;border:2px solid #7a4a21;box-shadow:inset 0 0 0 2px #e8c98f,3px 3px 0 rgba(24,34,14,.25);color:#3a2418;font-family:'JunimoPixel',ui-monospace,SFMono-Regular,Menlo,"PingFang SC",monospace;line-height:1.5;text-align:left;pointer-events:auto;-webkit-font-smoothing:none;overflow:hidden}
 .jp-note-head{cursor:grab;user-select:none;-webkit-user-select:none;display:flex;align-items:center;justify-content:space-between;flex:0 0 auto;cursor:grab;touch-action:none;user-select:none}
@@ -1486,6 +1512,14 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
 .jp-menu .jp-menu-label{padding:6px 7px 1px;color:#5c7040;font-weight:500}
 .jp-dlg{position:fixed;z-index:6;width:max-content;max-width:260px;padding:7px 11px 8px;background:#fdf3d8;border:2px solid #7a4a21;box-shadow:inset 0 0 0 2px #e8c98f,3px 3px 0 rgba(24,34,14,.25);color:#3a2418;font-family:'JunimoPixel',ui-monospace,SFMono-Regular,Menlo,"PingFang SC",monospace;font-weight:400;line-height:1.5;text-align:left;pointer-events:auto;cursor:pointer;-webkit-font-smoothing:none;animation:jp-fade .16s steps(2,end)}
 .jp-dlg-hidden{visibility:hidden}
+.jp-dlg{display:flex;flex-direction:column}
+.jp-dlg-body{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}
+.jp-dlg-grip{position:absolute;width:12px;height:12px;z-index:2;pointer-events:auto}
+.jp-dlg-grip:hover{background:rgba(122,74,33,.22)}
+.jp-dlg-grip-nw{left:0;top:0;cursor:nwse-resize}
+.jp-dlg-grip-ne{right:0;top:0;cursor:nesw-resize}
+.jp-dlg-grip-sw{left:0;bottom:0;cursor:nesw-resize}
+.jp-dlg-grip-se{right:0;bottom:0;cursor:nwse-resize}
 .jp-dlg-head{display:flex;align-items:center;gap:6px;margin-bottom:2px}
 .jp-dlg-acts{flex:0 0 auto;display:flex;align-items:center;gap:2px;height:16px;margin-left:auto;position:relative;right:-8px}
 .jp-dlg-head > .jp-dlg-title ~ .jp-dlg-acts{top:-6px}
@@ -1581,8 +1615,21 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
        emote bubble: the Junimo never talks, this is the little note it pins
        next to you. Pinned for a while when it first appears, then it only
        shows while the pointer is on the pet. */
-    function Dialog({ title, line, points, open, onToggle, onClose, style, fontPx, visible, refEl, kind, pager }) {
+    function Dialog({ title, line, points, open, onToggle, onClose, style, fontPx, visible, refEl, kind, pager, cardSize, onResizeStart }) {
       const items = Array.isArray(points) ? points : [];
+      const fixW = cardSize && cardSize.w > 0 ? cardSize.w : 0;
+      const fixH = cardSize && cardSize.h > 0 ? cardSize.h : 0;
+      const grips =
+        kind === 'recap' && typeof onResizeStart === 'function'
+          ? ['nw', 'ne', 'sw', 'se'].map((dir) =>
+              h('span', {
+                key: 'g' + dir,
+                className: 'jp-dlg-grip jp-dlg-grip-' + dir,
+                'data-jp-grip': dir,
+                onPointerDown: onResizeStart(dir),
+              }),
+            )
+          : null;
       const [copied, setCopied] = React.useState(false);
       /* 只有 AI 播报的摘要给复制按钮；审批、卡住、表情这些提醒不给 */
       const canCopy = kind === 'recap' && Boolean(String(line == null ? '' : line).trim() || items.length);
@@ -1636,14 +1683,30 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           ref: refEl,
           'data-junimo-dialog': '',
           role: 'status',
-          style: Object.assign({ fontSize: fontPx + 'px' }, style || {}),
+          style: Object.assign(
+            { fontSize: fontPx + 'px' },
+            style || {},
+            fixW ? { width: fixW + 'px', maxWidth: 'none' } : null,
+            fixH ? { height: fixH + 'px' } : null,
+          ),
           onPointerDown: (e) => e.stopPropagation(),
           onClick: (e) => {
             const hit = e.target && e.target.closest;
-            if (hit && (e.target.closest('[data-jp-close]') || e.target.closest('[data-jp-copy]') || e.target.closest('[data-jp-pager]'))) return;
+            if (
+              hit &&
+              (e.target.closest('[data-jp-close]') ||
+                e.target.closest('[data-jp-copy]') ||
+                e.target.closest('[data-jp-pager]') ||
+                e.target.closest('[data-jp-grip]'))
+            )
+              return;
             onToggle();
           },
         },
+        grips,
+        h(
+          'div',
+          { className: 'jp-dlg-body' },
         /* 按钮和标题同一行：只挤占标题的宽度，摘要和要点照样满铺 */
         h(
           'div',
@@ -1722,7 +1785,8 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           ),
         ),
         h('div', { className: 'jp-dlg-line' }, line),
-        open && items.length ? h('ul', null, items.map((p, i) => h('li', { key: i }, p))) : null,
+          open && items.length ? h('ul', null, items.map((p, i) => h('li', { key: i }, p))) : null,
+        ),
       );
     }
 
@@ -2180,6 +2244,41 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
         }, [pickerOpen]);
         const [dlgPos, setDlgPos] = React.useState(null);
         const [dlgOpen, setDlgOpen] = React.useState(false);
+        /* 摘要卡片自己记住的宽高（0 = 自适应内容）；拖四角时实时改 */
+        const [cardSize, setCardSize] = React.useState({
+          w: (prefs && prefs.cardW) || 0,
+          h: (prefs && prefs.cardH) || 0,
+        });
+        const cardSizeRef = React.useRef(cardSize);
+        cardSizeRef.current = cardSize;
+
+        const startCardResize = (corner) => (event) => {
+          if (event.button != null && event.button !== 0) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const card = dlgRef.current;
+          if (!card || typeof card.getBoundingClientRect !== 'function') return;
+          const box = card.getBoundingClientRect();
+          const startW = Math.round(box.width) || 260;
+          const startH = Math.round(box.height) || 80;
+          const sx = event.clientX;
+          const sy = event.clientY;
+          const onMove = (e) => {
+            const dx = e.clientX - sx;
+            const dy = e.clientY - sy;
+            const w = Math.max(180, Math.min(560, Math.round(startW + (corner.indexOf('e') >= 0 ? dx : -dx))));
+            const h = Math.max(56, Math.min(520, Math.round(startH + (corner.indexOf('s') >= 0 ? dy : -dy))));
+            setCardSize({ w, h });
+          };
+          const onUp = () => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            const size = cardSizeRef.current;
+            patchPrefs({ cardW: size.w, cardH: size.h });
+          };
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onUp);
+        };
         const [hover, setHover] = React.useState(false);
         const [tick, setTick] = React.useState(0);
 
@@ -2380,7 +2479,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           if (!box.width || !box.height) return;
           const pos = placeNear(root.getBoundingClientRect(), box.width, box.height, ['down', 'up', 'right', 'left']);
           setDlgPos(pos);
-        }, [dlg, dlgKey, size, dlgOpen, tick, prefs.x, prefs.y]);
+        }, [dlg, dlgKey, size, dlgOpen, tick, prefs.x, prefs.y, cardSize.w, cardSize.h]);
 
         const style = { position: 'fixed', left: 0, top: 0, width: size, height: size };
         if (prefs.x == null || prefs.y == null) {
@@ -2423,6 +2522,8 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                 points: dlg.points,
                 kind: dlg.kind || '',
                 pager: pager,
+                cardSize: cardSize,
+                onResizeStart: startCardResize,
                 open: dlgOpen,
                 onToggle: () =>
                   setDlgOpen((open) => {
@@ -2553,35 +2654,43 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                   h('span', { className: 'jp-menu-value' }, prefs.talk ? copy.on : copy.off),
                 ),
                 prefs.talk && recapStatus()
-                  ? h('div', { className: 'jp-recap-status' }, recapStatus())
-                  : null,
-                prefs.talk && state.traceAskAt
                   ? h(
-                      'button',
+                      'div',
                       {
-                        type: 'button',
-                        className: 'jp-menu-act',
-                        'data-jp-stop': '',
-                        onClick: () => {
-                          if (typeof stopRecap === 'function') stopRecap();
-                        },
+                        className:
+                          'jp-recap-status' + (state.traceAskAt || state.recapError ? ' jp-recap-actionable' : ''),
                       },
-                      copy.stop,
+                      h('div', { className: 'jp-recap-text' }, recapStatus()),
+                      /* 动作按钮长在状态块里：一眼看出它是对这一行的操作 */
+                      state.traceAskAt
+                        ? h(
+                            'button',
+                            {
+                              type: 'button',
+                              className: 'jp-recap-act',
+                              'data-jp-stop': '',
+                              onClick: () => {
+                                if (typeof stopRecap === 'function') stopRecap();
+                              },
+                            },
+                            '▸ ' + copy.stop,
+                          )
+                        : state.recapError
+                          ? h(
+                              'button',
+                              {
+                                type: 'button',
+                                className: 'jp-recap-act',
+                                'data-jp-retry': '',
+                                onClick: () => {
+                                  if (typeof retryRecap === 'function') retryRecap();
+                                },
+                              },
+                              '▸ ' + copy.retry,
+                            )
+                          : null,
                     )
-                  : prefs.talk && state.recapError
-                    ? h(
-                        'button',
-                        {
-                          type: 'button',
-                          className: 'jp-menu-act',
-                          'data-jp-retry': '',
-                          onClick: () => {
-                            if (typeof retryRecap === 'function') retryRecap();
-                          },
-                        },
-                        copy.retry,
-                      )
-                    : null,
+                  : null,
                 h(
                   'button',
                   {
@@ -2593,7 +2702,9 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                       const next = !store.get().prefs.keep;
                       patchPrefs({ keep: next });
                       /* 关掉就立刻裁到只剩最新一条，别留着看不见的旧摘要 */
-                      if (!next) store.set({ recaps: trimRecaps(store.get().recaps) });
+                      store.set({
+                        recaps: trimRecaps(store.get().recaps, next ? store.get().prefs.keepCount : 1),
+                      });
                     },
                   },
                   h('span', null, copy.keep),
@@ -2614,7 +2725,11 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                             'data-jp-keep-down': '',
                             'aria-label': copy.keepCount + ' -',
                             disabled: prefs.keepCount <= 2,
-                            onClick: () => patchPrefs({ keepCount: Math.max(2, store.get().prefs.keepCount - 1) }),
+                            onClick: () => {
+                              const next = Math.max(2, store.get().prefs.keepCount - 1);
+                              patchPrefs({ keepCount: next });
+                              store.set({ recaps: trimRecaps(store.get().recaps, next) });
+                            },
                           },
                           '−',
                         ),
@@ -2626,7 +2741,11 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                             'data-jp-keep-up': '',
                             'aria-label': copy.keepCount + ' +',
                             disabled: prefs.keepCount >= 10,
-                            onClick: () => patchPrefs({ keepCount: Math.min(10, store.get().prefs.keepCount + 1) }),
+                            onClick: () => {
+                              const next = Math.min(10, store.get().prefs.keepCount + 1);
+                              patchPrefs({ keepCount: next });
+                              store.set({ recaps: trimRecaps(store.get().recaps, next) });
+                            },
                           },
                           '+',
                         ),
