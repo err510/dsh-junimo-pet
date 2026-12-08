@@ -1368,6 +1368,36 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   check(!cardNow(), '20 卡片收掉');
 }
 
+/* 21. 窗口拖动区里的点击自救：no-drag 声明 + Alt+Shift+J 复位 */
+{
+  const css = [...document.querySelectorAll('style')].map((el) => el.textContent || '').join('\n');
+  check(/\.jp-note[^{]*\{[^}]*-webkit-app-region:\s*no-drag/.test(css) || /\.jp-note,/.test(css), '便签声明了 no-drag（顶栏拖动区里也能点）');
+  check(css.includes('-webkit-app-region:no-drag!important'), '挂载点用 !important 抢回 app-region');
+  check(css.includes('data-dsh-junimo-pet-overlay'), '抢回 app-region 的规则限定在我们的挂载点上');
+
+  /* Alt+Shift+J：宠物回角落，便签回默认位置 */
+  let resetFired = 0;
+  const onReset = () => {
+    resetFired += 1;
+  };
+  window.addEventListener('junimo-pet:reset-layout', onReset);
+  window.__junimoTestHooks.put({ prefs: Object.assign({}, window.__junimoTestHooks.peek().prefs, { x: 240, y: 12 }) });
+  await flush(60);
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'j', altKey: true, shiftKey: true, bubbles: true }));
+  await flush(120);
+  const after = window.__junimoTestHooks.peek().prefs;
+  check(after.x === null && after.y === null, 'Alt+Shift+J 让宠物回到默认角落', after.x + ',' + after.y);
+  check(resetFired === 1, 'Alt+Shift+J 同时通知便签复位', String(resetFired));
+  window.removeEventListener('junimo-pet:reset-layout', onReset);
+
+  /* 只有 Alt+Shift+J 才触发，别抢普通按键 */
+  window.__junimoTestHooks.put({ prefs: Object.assign({}, window.__junimoTestHooks.peek().prefs, { x: 240, y: 12 }) });
+  await flush(60);
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'j', altKey: true, bubbles: true }));
+  await flush(80);
+  check(window.__junimoTestHooks.peek().prefs.x === 240, 'Alt+J 不触发复位');
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log('\n' + (failed.length ? 'FAILED ' + failed.length + ' / ' + results.length : 'ALL PASS  ' + results.length + ' 项'));
 process.exit(failed.length ? 1 : 0);

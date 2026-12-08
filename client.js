@@ -1161,6 +1161,11 @@ window.__ModuleLoader__.load({
      * ------------------------------------------------------------------ */
     const CSS = `
 .jp-root{position:fixed;z-index:2147483000;pointer-events:none;line-height:0;-webkit-app-region:no-drag}
+/* 桌面壳把窗口顶部做成窗口拖动区，落在里面的元素收不到点击（同类问题：better-sidebar #103/#111）。
+   每个可交互面都显式 no-drag，把宠物/便签从拖动区里挖出来 */
+.jp-root,.jp-pet,.jp-note,.jp-note *,.jp-dlg,.jp-dlg *,.jp-menu,.jp-menu *,.jp-note-menu,.jp-note-menu *,.jp-picker,.jp-note-tip{-webkit-app-region:no-drag;app-region:no-drag}
+/* 我们的挂载点是 body 的直接子元素，壳会给 body > :not(#root) 设 app-region，用 !important 抢回来 */
+html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-drag!important;app-region:no-drag!important}
 /* 像素风滚动条：8px 宽、方块滑块、2px 斜纹、无圆角 */
 .jp-root ::-webkit-scrollbar{width:8px;height:8px}
 .jp-root ::-webkit-scrollbar-track{background:#efe2c4;border-left:1px solid #dcc49a}
@@ -1793,6 +1798,36 @@ window.__ModuleLoader__.load({
 
         const showEmote = (id, options) => emoter.show(id, options);
 
+        React.useEffect(() => {
+          const onRescue = (event) => {
+            if (!event.altKey || !event.shiftKey || event.metaKey || event.ctrlKey) return;
+            if (String(event.key).toLowerCase() !== 'j') return;
+            event.preventDefault();
+            event.stopPropagation();
+            /* 宠物回到右下角、便签回到默认位置 */
+            patchPrefs({ x: null, y: null });
+            try {
+              window.dispatchEvent(new CustomEvent('junimo-pet:reset-layout'));
+            } catch (error) {
+              /* ignore */
+            }
+          };
+          window.addEventListener('keydown', onRescue, true);
+          return () => window.removeEventListener('keydown', onRescue, true);
+        }, []);
+
+        React.useEffect(() => {
+          const stop = () => {
+            drag.current = null;
+          };
+          window.addEventListener('blur', stop);
+          document.addEventListener('visibilitychange', stop);
+          return () => {
+            window.removeEventListener('blur', stop);
+            document.removeEventListener('visibilitychange', stop);
+          };
+        }, []);
+
         const onPointerDown = (event) => {
           if (event.button != null && event.button !== 0) return;
           const current = store.get().prefs;
@@ -1830,6 +1865,12 @@ window.__ModuleLoader__.load({
             },
             false,
           );
+        };
+
+        /* 拖动收尾：正常 pointerup 之外，pointercancel、窗口失焦、以及
+           指针被窗口拖动吞掉时也要结束拖动，否则宠物会卡在「正在拖」的状态 */
+        const endDrag = () => {
+          drag.current = null;
         };
 
         const onPointerUp = (event) => {
@@ -2311,6 +2352,7 @@ window.__ModuleLoader__.load({
               onPointerDown,
               onPointerMove,
               onPointerUp,
+              onPointerCancel: endDrag,
               onContextMenu,
               onKeyDown,
             },
@@ -2655,6 +2697,17 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
       const noteRef = React.useRef(note);
 
       noteRef.current = note;
+
+      /* 救急：宠物/便签被拖到窗口拖动区里点不到时，Alt+Shift+J 让两者都回到默认位置 */
+      React.useEffect(() => {
+        const onReset = () => {
+          const next = Object.assign({}, noteRef.current, { layout: Object.assign({}, NOTE_DEFAULT) });
+          saveNote(next);
+          setNote(next);
+        };
+        window.addEventListener('junimo-pet:reset-layout', onReset);
+        return () => window.removeEventListener('junimo-pet:reset-layout', onReset);
+      }, []);
       const layout = note.layout;
 
       const update = (patch) => {
