@@ -1296,6 +1296,23 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   check(!document.querySelector('.jp-dlg-copy'), '提醒卡片没有复制按钮');
   check(!cardNow().className.includes('jp-dlg-has-copy'), '提醒卡片不让位置');
 
+  /* 让位只发生在第一行：有标题时是标题让，没标题时才让正文 */
+  hooks.put({
+    dialog: { title: '会话 D', line: '一句话摘要', points: ['要点'], at: Date.now(), kind: 'recap' },
+    pinnedUntil: Date.now() + 60_000,
+  });
+  await flush(120);
+  const withTitle = document.querySelector('.jp-dlg');
+  check(withTitle.className.includes('jp-dlg-has-copy') && !withTitle.className.includes('jp-dlg-no-title'), '有标题时只让标题的位置', withTitle.className);
+
+  hooks.put({
+    dialog: { title: '', line: '没有会话名的一句话摘要', points: [], at: Date.now(), kind: 'recap' },
+    pinnedUntil: Date.now() + 60_000,
+  });
+  await flush(120);
+  const noTitle = document.querySelector('.jp-dlg');
+  check(noTitle.className.includes('jp-dlg-has-copy') && noTitle.className.includes('jp-dlg-no-title'), '没标题时改成正文让位', noTitle.className);
+
   /* 表情卡片也不给 */
   hooks.put({ dialog: { title: '会话 C', line: '测试全过了', points: [], at: Date.now(), kind: 'emote' } });
   await flush(150);

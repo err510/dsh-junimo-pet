@@ -1302,7 +1302,8 @@ window.__ModuleLoader__.load({
 .jp-dlg-copy{position:absolute;right:17px;top:0;width:16px;height:16px;padding:0;border:0;background:#e8c98f;color:#5c3a18;display:flex;align-items:center;justify-content:center;cursor:pointer;pointer-events:auto}
 .jp-dlg-copy:hover{background:#d3a967}
 .jp-dlg-copy-done{background:#c3dc94;color:#33501a}
-.jp-dlg-has-copy .jp-dlg-title,.jp-dlg-has-copy .jp-dlg-line{padding-right:34px}
+.jp-dlg-has-copy .jp-dlg-title{padding-right:34px}
+.jp-dlg-has-copy.jp-dlg-no-title .jp-dlg-line{padding-right:34px}
 .jp-dlg-title{font-weight:600;color:#5c3a18;padding-right:14px;margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .jp-dlg-line{white-space:normal;word-break:break-word;padding-right:14px}
 .jp-dlg ul{margin:5px 0 0;padding:0;list-style:none}
@@ -1390,7 +1391,11 @@ window.__ModuleLoader__.load({
       return h(
         'div',
         {
-          className: 'jp-dlg' + (canCopy ? ' jp-dlg-has-copy' : '') + (visible ? '' : ' jp-dlg-hidden'),
+          className:
+            'jp-dlg' +
+            (canCopy ? ' jp-dlg-has-copy' : '') +
+            (canCopy && !title ? ' jp-dlg-no-title' : '') +
+            (visible ? '' : ' jp-dlg-hidden'),
           ref: refEl,
           'data-junimo-dialog': '',
           role: 'status',
