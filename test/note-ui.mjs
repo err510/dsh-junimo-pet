@@ -1465,6 +1465,20 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   check(!document.querySelector('.jp-pager'), '24 提醒卡片没有翻页');
   check(!document.querySelector('.jp-dlg-copy'), '24 提醒卡片没有复制');
 
+  /* 摘要要活过重启：一变就写进 localStorage，重启后能读回来 */
+  const saved = JSON.parse(window.localStorage.getItem('dsh-junimo-pet:recaps') || '{}');
+  check('24 摘要落盘了', Boolean(saved['sess-a'] && saved['sess-a'].list.length), JSON.stringify(Object.keys(saved)));
+  const seeded = {};
+  for (let s2 = 0; s2 < 14; s2 += 1) {
+    seeded['session-' + s2] = { list: Array.from({ length: 9 }, (_x, i) => ({ at: 1000 + s2 * 10 + i, line: 'L' + s2 + '-' + i, points: [] })), seenAt: 0 };
+  }
+  window.localStorage.setItem('dsh-junimo-pet:recaps', JSON.stringify(seeded));
+  const loaded = T.loadStoredRecaps();
+  check('24 读回来时每个会话最多 6 条', Object.keys(loaded).every((id) => loaded[id].list.length === 6), JSON.stringify(Object.values(loaded).map((b) => b.list.length)));
+  check('24 读回来时最多 12 个会话', Object.keys(loaded).length === 12, Object.keys(loaded).length);
+  check('24 读回来时丢掉最旧的会话', !loaded['session-0'] && !loaded['session-1'], Object.keys(loaded).join(','));
+  window.localStorage.setItem('dsh-junimo-pet:recaps', JSON.stringify(saved));
+
   T.put({ dialog: null });
   await flush(150);
   check(line() === 'A 的摘要', '24 提醒撤掉，当前会话的摘要自己回来', line());

@@ -935,6 +935,51 @@ window.__ModuleLoader__.load({
      * ------------------------------------------------------------------ */
     const RECAP_KEEP = 6;      /* per session */
     const RECAP_SESSIONS = 12; /* sessions remembered at once */
+    /* 摘要要活过重启：存在 localStorage 里（12 个会话 × 6 条 ≈ 十几 KB） */
+    const RECAP_KEY = 'dsh-junimo-pet:recaps';
+
+    function loadRecaps() {
+      try {
+        const raw = window.localStorage.getItem(RECAP_KEY);
+        if (!raw) return {};
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object') return {};
+        const out = {};
+        Object.keys(parsed).forEach((id) => {
+          const bag = parsed[id];
+          if (!bag || !Array.isArray(bag.list)) return;
+          const list = bag.list
+            .filter((item) => item && typeof item.line === 'string' && typeof item.at === 'number')
+            .slice(0, RECAP_KEEP);
+          if (!list.length) return;
+          out[id] = {
+            list,
+            index: 0,
+            seenAt: typeof bag.seenAt === 'number' ? bag.seenAt : 0,
+          };
+        });
+        const ids = Object.keys(out);
+        if (ids.length > RECAP_SESSIONS) {
+          ids
+            .sort((a, b) => (out[a].list[0].at || 0) - (out[b].list[0].at || 0))
+            .slice(0, ids.length - RECAP_SESSIONS)
+            .forEach((old) => {
+              delete out[old];
+            });
+        }
+        return out;
+      } catch (error) {
+        return {};
+      }
+    }
+
+    function saveRecaps(recaps) {
+      try {
+        window.localStorage.setItem(RECAP_KEY, JSON.stringify(recaps || {}));
+      } catch (error) {
+        /* quota / private mode: the recaps still work for this run */
+      }
+    }
 
     /* session ids reach the browser in two shapes: "uuid" and "session-uuid" */
     function bareId(value) {
@@ -1393,13 +1438,16 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
 .jp-dlg-head{display:flex;align-items:center;gap:6px;margin-bottom:2px}
 .jp-dlg-acts{flex:0 0 auto;display:flex;align-items:center;gap:2px;height:16px;margin-left:auto;position:relative;right:-8px}
 .jp-dlg-title+.jp-dlg-acts{top:-6px}
-.jp-pager{position:absolute;right:9px;display:flex;align-items:stretch;height:18px;background:#e8c98f;border:2px solid #7a4a21;box-shadow:2px 2px 0 rgba(24,34,14,.28);pointer-events:auto;cursor:default;user-select:none;animation:jp-fade .16s steps(2,end)}
-.jp-pager[data-side="down"]{bottom:-24px}
-.jp-pager[data-side="up"]{top:-24px}
-.jp-pager-btn{width:16px;height:14px;padding:0;border:0;background:none;color:#5c3a18;font:inherit;font-size:12px;line-height:13px;text-align:center;cursor:pointer;pointer-events:auto}
+.jp-pager{position:absolute;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:space-between;width:20px;padding:1px 0;background:#e8c98f;border:2px solid #7a4a21;box-shadow:2px 2px 0 rgba(24,34,14,.28);pointer-events:auto;cursor:default;user-select:none;animation:jp-fade .16s steps(2,end)}
+.jp-pager[data-side="right"]{left:100%;margin-left:5px;top:0}
+.jp-pager[data-side="left"]{right:100%;margin-right:5px;top:0}
+.jp-pager-btn{width:16px;height:14px;padding:0;border:0;background:none;color:#5c3a18;cursor:pointer;pointer-events:auto;display:flex;align-items:center;justify-content:center}
+.jp-pager-btn::before{content:'';display:block;width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent}
+.jp-pager-btn[data-jp-prev]::before{border-bottom:5px solid currentColor}
+.jp-pager-btn[data-jp-next]::before{border-top:5px solid currentColor}
 .jp-pager-btn:hover:not(:disabled){background:#d3a967}
 .jp-pager-btn:disabled{opacity:.3;cursor:default}
-.jp-pager-count{min-width:28px;padding:0 1px;text-align:center;font-size:11px;line-height:14px;color:#5c3a18;letter-spacing:0}
+.jp-pager-count{font-size:10px;line-height:11px;color:#5c3a18;letter-spacing:0;writing-mode:horizontal-tb}
 .jp-dlg-x,.jp-dlg-copy{width:16px;height:16px;padding:0;border:0;background:#e8c98f;color:#5c3a18;font:inherit;line-height:15px;text-align:center;cursor:pointer;pointer-events:auto;display:flex;align-items:center;justify-content:center}
 .jp-dlg-x:hover,.jp-dlg-copy:hover{background:#d3a967}
 .jp-dlg-copy-done{background:#c3dc94;color:#33501a}
@@ -1585,7 +1633,12 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
         pager && pager.total > 1
           ? h(
               'div',
-              { className: 'jp-pager', 'data-jp-pager': '', 'data-side': pager.side || 'down' },
+              {
+                className: 'jp-pager',
+                'data-jp-pager': '',
+                'data-side': pager.side || 'right',
+                style: { height: (pager.height || 60) + 'px' },
+              },
               h(
                 'button',
                 {
@@ -1600,7 +1653,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                     pager.onPrev();
                   },
                 },
-                '\u2039',
+                null,
               ),
               h('span', { className: 'jp-pager-count' }, pager.index + 1 + '/' + pager.total),
               h(
@@ -1617,7 +1670,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                     pager.onNext();
                   },
                 },
-                '\u203a',
+                null,
               ),
             )
           : null,
@@ -2053,8 +2106,10 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           };
         }, [pickerOpen]);
         const [dlgPos, setDlgPos] = React.useState(null);
-        /* 翻页标签挂在卡片外面：默认下面，下面没地方就挂上面 */
-        const [pagerSide, setPagerSide] = React.useState('down');
+        /* 翻页标签贴在卡片侧面：右边放不下就放左边；
+           高度跟「折叠时的卡片」一样，展开/折叠都不影响它 */
+        const [pagerSide, setPagerSide] = React.useState('right');
+        const [pagerHeight, setPagerHeight] = React.useState(60);
         const [dlgOpen, setDlgOpen] = React.useState(false);
         const [hover, setHover] = React.useState(false);
         const [tick, setTick] = React.useState(0);
@@ -2114,6 +2169,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                 index: seatRecap.index,
                 total: seatRecap.total,
                 side: pagerSide,
+                height: pagerHeight,
                 onPrev: () => shiftRecap(1),
                 onNext: () => shiftRecap(-1),
               }
@@ -2248,8 +2304,9 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           if (!box.width || !box.height) return;
           const pos = placeNear(root.getBoundingClientRect(), box.width, box.height, ['down', 'up', 'right', 'left']);
           setDlgPos(pos);
-          const below = (typeof window !== 'undefined' ? window.innerHeight : 900) - (pos.top + box.height);
-          setPagerSide(below >= 30 ? 'down' : 'up');
+          const vw = typeof window !== 'undefined' ? window.innerWidth : 1200;
+          setPagerSide(pos.left + box.width + 24 <= vw ? 'right' : 'left');
+          if (!dlgOpen) setPagerHeight(Math.max(40, Math.round(box.height)));
         }, [dlg, dlgKey, size, dlgOpen, tick, prefs.x, prefs.y]);
 
         const style = { position: 'fixed', left: 0, top: 0, width: size, height: size };
@@ -3724,7 +3781,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         pending: 0,
         running: 0,
         dialog: null,
-        recaps: {},
+        recaps: loadRecaps(),
         seatId: null,
         pinnedUntil: 0,
         dismissedAt: 0,
@@ -3732,6 +3789,14 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         prefs,
       });
       const emoter = createEmoter(store);
+
+      /* 摘要一变就落盘：重启 DSH（比如只为更新插件）之后还在 */
+      let savedRecaps = store.get().recaps;
+      store.subscribe((state) => {
+        if (state.recaps === savedRecaps) return;
+        savedRecaps = state.recaps;
+        saveRecaps(state.recaps);
+      });
 
       const getCopy = () => {
         let active = '';
@@ -4047,6 +4112,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
               store.set({ recaps: pushRecap(now.recaps, String(id), entry) });
             },
             reach: ensureReachable,
+            loadStoredRecaps: () => loadRecaps(),
           };
         }
 
