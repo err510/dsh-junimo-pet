@@ -1071,7 +1071,14 @@ window.__ModuleLoader__.load({
 
     /* the entry a session is currently showing, plus where it sits in history */
     function recapEntry(recaps, id, index) {
-      const bag = recaps && id != null ? recaps[id] : null;
+      /* 会话 id 有 uuid / session-uuid 两种写法：侧栏给的和存的时候用的
+         可能不是同一种，直接按 key 查会漏，这里再按「去掉 session- 前缀」对一次 */
+      let bag = recaps && id != null ? recaps[id] : null;
+      if (!bag && recaps && id != null) {
+        const want = bareId(id);
+        const hit = Object.keys(recaps).find((key) => bareId(key) === want);
+        if (hit) bag = recaps[hit];
+      }
       if (!bag || !Array.isArray(bag.list) || !bag.list.length) return null;
       const i = Math.min(Math.max(0, index || 0), bag.list.length - 1);
       return { entry: bag.list[i], index: i, total: bag.list.length, seenAt: bag.seenAt || 0 };

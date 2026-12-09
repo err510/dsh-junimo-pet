@@ -1731,6 +1731,13 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   T.put({ dialog: null, seatId: 'sess-z' });
   await flush(60);
 
+  /* 28b 会话 id 两种写法也能对上（侧栏给 session-xxx，存的是 xxx） */
+  T.put({ dialog: null, seatId: 'session-sess-w', recaps: {}, pinnedUntil: Date.now() + 60_000, dismissedAt: 0, closedAt: 0 });
+  T.putRecap('sess-w', { at: 2000, title: '会话 W', line: 'W 的摘要', points: [] });
+  await flush(80);
+  const wCard = document.querySelector('.jp-dlg');
+  check(Boolean(wCard) && /W 的摘要/.test(wCard.textContent || ''), '28b session-xxx 与 xxx 视为同一个会话', wCard ? wCard.textContent.slice(0, 20) : 'none');
+
   /* 29 状态块里的动作按钮：结构上属于状态块，不是菜单里另起一行 */
   setPrefs({ talk: true });
   T.put({ traceAskAt: Date.now(), recapError: null });
