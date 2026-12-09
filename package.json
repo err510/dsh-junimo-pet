@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-junimo-pet",
-  "version": "2.4.3",
+  "version": "2.5.0",
   "private": true,
   "type": "module",
   "description": "Junimo alerts for the DSH Web UI: an authentic Stardew Valley Junimo that chirps when an approval sits unanswered or a session stalls, recaps each finished reply, and organises a quick sticky note into checkable todos with live countdowns plus a tidy record.",
