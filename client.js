@@ -235,6 +235,725 @@ window.__ModuleLoader__.load({
       PALETTE_OF[c.id] = { N: c.o, L: c.b, M: c.d, W: EYE, p: BLUSH };
     });
 
+    /* The game's own atlas, transcribed: keys N outline, L body, M shade,
+       W eye, p blush, plus the star colours y/Y/o/r. 95ms per frame. */
+    const SHEET = {
+      hop: [
+        /* 0 */ [
+          '................',
+          '........L.......',
+          '........N.......',
+          '.....NNNNNN.....',
+          '....NWWLNWWN....',
+          '...NWLMNNMLWN...',
+          '..NMWLMMMMLWMN..',
+          '..NMLWWWWWWLMN..',
+          '..NLLLLLLLLLLN..',
+          'N.NLLLLLLLLLLN.N',
+          '.NNLLLLLLLLLLNN.',
+          '..NLLNLLLLNLLN..',
+          '..NMpWLLLLWpMN..',
+          '...NMLLLLLLMN...',
+          '....NNNNNNNN....',
+          '...NN......NN...',
+        ],
+        /* 1 */ [
+          '................',
+          '................',
+          '.........L......',
+          '........N.......',
+          '.....NNNNNN.....',
+          '....NWWLNWWN....',
+          '...NWLMNNMLWN...',
+          '..NMWLMMMMLWMN..',
+          '..NMLWWWWWWLMN..',
+          '..NLLLLLLLLLLN..',
+          'N.NLLLLLLLLLLN.N',
+          '.NNLLLLLLLLLLNN.',
+          '..NLLLLLLLLLLN..',
+          '..NMLNLLLLNLMN..',
+          '...NpWLLLLWpN...',
+          '...NNNNNNNNNN...',
+        ],
+        /* 2 */ [
+          '................',
+          '................',
+          '................',
+          '........L.......',
+          '........N.......',
+          '.....NNNNNN.....',
+          '....NWWLNWWN....',
+          '...NWLMNNMLWN...',
+          '..NMWLMMMMLWMN..',
+          '..NMLWWWWWWLMN..',
+          'N.NLLLLLLLLLLN.N',
+          'NNMLLLLLLLLLLMNN',
+          '.NMLLNLLLLNLLMN.',
+          '.NMLpWLLLLWpLMN.',
+          '..NLLLLLLLLLLN..',
+          '...NNNNNNNNNN...',
+        ],
+        /* 3 */ [
+          '................',
+          '.........L......',
+          '........N.......',
+          '.....NNNNNN.....',
+          '....NWWLNWWN....',
+          '...NWLMNNMLWN...',
+          '..NMWLMMMMLWMN..',
+          '..NMLWWWWWWLMN..',
+          '..NLLLLLLLLLLN..',
+          '..NLLLLLLLLLLN..',
+          'NNNLLLLLLLLLLNNN',
+          '..NLLNLLLLNLLN..',
+          '..NMpWLLLLWpMN..',
+          '...NMLLLLLLMN...',
+          '....NNNNNNNN....',
+          '...NN......NN...',
+        ],
+        /* 4 */ [
+          '................',
+          '.........NL.....',
+          '.....NNNNNN.....',
+          '....NWWLNWWN....',
+          '...NWLMNNMLWN...',
+          '...NWLMMMMLWN...',
+          '..NMLWWWWWWLMN..',
+          '..NMLLLLLLLLMN..',
+          '..NLLLLLLLLLLN..',
+          '.NNLLNLLLLNLLNN.',
+          'N.NMpWLLLLWpMN.N',
+          '...NLLLLLLLLN...',
+          '...NMLLLLLLMN...',
+          '....NNNNNNNN....',
+          '....N......N....',
+          '...N........N...',
+        ],
+        /* 5 */ [
+          '................',
+          '.....NNNNNNL....',
+          '....NWWLNWWN....',
+          '...NWLMNNMLWN...',
+          '...NWLMMMMLWN...',
+          '...NLWWWWWWLN...',
+          '..NMLLLLLLLLMN..',
+          '..NMLLLLLLLLMN..',
+          '.NNMLNLLLLNLMNN.',
+          'N.NMpWLLLLWpMN.N',
+          '...NLLLLLLLLN...',
+          '...NMLLLLLLMN...',
+          '....NMLLLLMN....',
+          '....NNNNNNNN....',
+          '...NN......NN...',
+          '................',
+        ],
+        /* 6 */ [
+          '.........NL.....',
+          '.....NNNNNN.....',
+          '....NWWLNWWN....',
+          '...NWLMNNMLWN...',
+          '...NWLMMMMLWN...',
+          '..NMLWWWWWWLMN..',
+          '..NMLLLLLLLLMN..',
+          '..NLLLLLLLLLLN..',
+          'NNNLLLLLLLLLLNNN',
+          '..NMLNLLLLNLMN..',
+          '...NpWLLLLWpN...',
+          '...NMLLLLLLMN...',
+          '....NNNNNNNN....',
+          '...NN......NN...',
+          '................',
+          '................',
+        ],
+        /* 7 */ [
+          '.........L......',
+          '........N.......',
+          '.....NNNNNN.....',
+          '....NWWLNWWN....',
+          '...NWLMNNMLWN...',
+          '..NMWLMMMMLWMN..',
+          '..NMLWWWWWWLMN..',
+          '..NLLLLLLLLLLN..',
+          'N.NLLLLLLLLLLN.N',
+          '.NNLLLLLLLLLLNN.',
+          '..NLLNLLLLNLLN..',
+          '..NMpWLLLLWpMN..',
+          '...NMLLLLLLMN...',
+          '....NNNNNNNN....',
+          '....N......N....',
+          '...N........N...',
+        ],
+      ],
+      backhop: [
+        /* 32 */ [
+          '................',
+          '........L.......',
+          '........N.......',
+          '.....NNNNNN.....',
+          '....NWWLNWWN....',
+          '...NWLMNNMLWN...',
+          '..NMWLMMMMLWMN..',
+          '..NMLWWWWWWLMN..',
+          '..NMLLLLLLLLLN..',
+          'N.NMLLLLLLLLLN.N',
+          '.NNMLLLLLLLLLNN.',
+          '..NMMLLLLLLLLN..',
+          '..NMMMLLLLLLMN..',
+          '...NMMMMMMMMN...',
+          '....NNNNNNNN....',
+          '...NN......NN...',
+        ],
+        /* 33 */ [
+          '................',
+          '................',
+          '.........L......',
+          '........N.......',
+          '.....NNNNNN.....',
+          '....NWWLNWWN....',
+          '...NWLMNNMLWN...',
+          '..NMWLMMMMLWMN..',
+          '..NMLWWWWWWLMN..',
+          '..NMLLLLLLLLLN..',
+          'N.NMLLLLLLLLLN.N',
+          '.NNMLLLLLLLLLNN.',
+          '..NMMLLLLLLLLN..',
+          '..NMMMLLLLLLMN..',
+          '...NMMMMMMMMN...',
+          '...NNNNNNNNNN...',
+        ],
+        /* 34 */ [
+          '................',
+          '................',
+          '................',
+          '........L.......',
+          '........N.......',
+          '.....NNNNNN.....',
+          '....NWWLNWWN....',
+          '...NWLMNNMLWN...',
+          '..NMWLMMMMLWMN..',
+          '..NMLWWWWWWLMN..',
+          'N.NMLLLLLLLLLN.N',
+          'NNMMLLLLLLLLLMNN',
+          '.NMMLLLLLLLLLMN.',
+          '.NMMMLLLLLLLMMN.',
+          '..NMMMMMMMMMMN..',
+          '...NNNNNNNNNN...',
+        ],
+        /* 35 */ [
+          '................',
+          '.........L......',
+          '........N.......',
+          '.....NNNNNN.....',
+          '....NWWLNWWN....',
+          '...NWLMNNMLWN...',
+          '..NMWLMMMMLWMN..',
+          '..NMLWWWWWWLMN..',
+          '..NMLLLLLLLLLN..',
+          '..NMLLLLLLLLLN..',
+          'NNNMLLLLLLLLLNNN',
+          '..NMLLLLLLLLLN..',
+          '..NMMLLLLLLLMN..',
+          '...NMMMMMMMMN...',
+          '....NNNNNNNN....',
+          '...NN......NN...',
+        ],
+        /* 36 */ [
+          '................',
+          '.........NL.....',
+          '.....NNNNNN.....',
+          '....NWWLNWWN....',
+          '...NWLMNNMLWN...',
+          '...NWLMMMMLWN...',
+          '..NMLWWWWWWLMN..',
+          '..NMLLLLLLLLMN..',
+          '..NMLLLLLLLLLN..',
+          '.NNMLLLLLLLLLNN.',
+          'N.NMMLLLLLLLMN.N',
+          '...NMMLLLLLLN...',
+          '...NMMMMMMMMN...',
+          '....NNNNNNNN....',
+          '....N......N....',
+          '...N........N...',
+        ],
+        /* 37 */ [
+          '................',
+          '.....NNNNNNL....',
+          '....NWWLNWWN....',
+          '...NWLMNNMLWN...',
+          '...NWLMMMMLWN...',
+          '...NLWWWWWWLN...',
+          '..NMLLLLLLLLMN..',
+          '..NMLLLLLLLLMN..',
+          '.NNMLLLLLLLLMNN.',
+          'N.NMMLLLLLLLMN.N',
+          '...NMLLLLLLLN...',
+          '...NMMMLLLLMN...',
+          '....NMMMMMMN....',
+          '....NNNNNNNN....',
+          '...NN......NN...',
+          '................',
+        ],
+        /* 38 */ [
+          '.........NL.....',
+          '.....NNNNNN.....',
+          '....NWWLNWWN....',
+          '...NWLMNNMLWN...',
+          '...NWLMMMMLWN...',
+          '..NMLWWWWWWLMN..',
+          '..NMLLLLLLLLMN..',
+          '..NMLLLLLLLLLN..',
+          'NNNMLLLLLLLLLNNN',
+          '..NMMLLLLLLLMN..',
+          '...NMMLLLLLLN...',
+          '...NMMMMMMMMN...',
+          '....NNNNNNNN....',
+          '...NN......NN...',
+          '................',
+          '................',
+        ],
+        /* 39 */ [
+          '.........L......',
+          '........N.......',
+          '.....NNNNNN.....',
+          '....NWWLNWWN....',
+          '...NWLMNNMLWN...',
+          '..NMWLMMMMLWMN..',
+          '..NMLWWWWWWLMN..',
+          '..NMLLLLLLLLLN..',
+          'N.NMLLLLLLLLLN.N',
+          '.NNMLLLLLLLLLNN.',
+          '..NMMLLLLLLLLN..',
+          '..NMMMLLLLLLMN..',
+          '...NMMMMMMMMN...',
+          '....NNNNNNNN....',
+          '....N......N....',
+          '...N........N...',
+        ],
+      ],
+      right: [
+        /* 16 */ [
+          '................',
+          '.........L......',
+          '........N.......',
+          '.....NNNNNN.....',
+          '....NWWLNWWN....',
+          '...NWLMNNMLWN...',
+          '..NMWLMMMMLWMN..',
+          '..NMLWWWWWWLMN..',
+          '..NLLLLLLLLLLN..',
+          '..NLLLLNLLLNLN..',
+          '..NLLLMNLLLWLN..',
+          '..NLLLMNLLLLLN..',
+          '..NMLLLLLLpLLN..',
+          '...NMLLLLLLNN...',
+          '....NNNNNNNN....',
+          '.......NN.......',
+        ],
+        /* 17 */ [
+          '................',
+          '................',
+          '.........L......',
+          '........N.......',
+          '.....NNNNNN.....',
+          '....NWWLNWWN....',
+          '...NWLMNNMLWN...',
+          '..NMWLMMMMLWMN..',
+          '..NMLWWWWWWLMN..',
+          '..NLLLLLLLLLLN..',
+          '..NLLLLNLLLNLN..',
+          '..NLLLMNLLLWLN..',
+          '..NLLLMNLLLLLN..',
+          '..NMLLLLLLpLLN..',
+          '...NMLLLLLLNN...',
+          '....NNNNNNNN....',
+        ],
+        /* 18 */ [
+          '................',
+          '................',
+          '................',
+          '........L.......',
+          '........N.......',
+          '.....NNNNNN.....',
+          '....NWWLNWWN....',
+          '...NWLMNNMLWN...',
+          '..NMWLMMMMLWMN..',
+          '..NMLWWWWWWLMN..',
+          '..NLLLLNLLLLLN..',
+          '.NMLLLMNLLLNLLN.',
+          '.NMLLLMNLLLWLLN.',
+          '.NMMLLLLLLpLLLN.',
+          '..NMMLLLLLLLNN..',
+          '...NNNNNNNNNN...',
+        ],
+        /* 19 */ [
+          '................',
+          '........L.......',
+          '........N.......',
+          '.....NNNNNN.....',
+          '....NWWLNWWN....',
+          '...NWLMNNMLWN...',
+          '..NMWLMMMMLWMN..',
+          '..NMLWWWWWWLMN..',
+          '..NLLLLLLLLLLN..',
+          '..NLLLLNLLLNLN..',
+          '..NLLLMNLLLWLN..',
+          '..NLLLMNLLLLLN..',
+          '..NMLLLLLLpLLN..',
+          '...NMLLLLLLNN...',
+          '....NNNNNNNN....',
+          '.......NN.......',
+        ],
+        /* 20 */ [
+          '................',
+          '.......L........',
+          '.....NNNNNN.....',
+          '....NWWLNWWN....',
+          '...NWLMNNMLWN...',
+          '..NMWLMMMMLWMN..',
+          '..NMLWWWWWWLMN..',
+          '..NLLLLLLLLLLN..',
+          '..NLLLLLLLLNLN..',
+          '..NLLLLNLLLWLN..',
+          '..NLLLMNLLLLLN..',
+          '..NMLLLLLLpLLN..',
+          '...NMLLLLLLNN...',
+          '....NNNNNNNN....',
+          '.......N........',
+          '........N.......',
+        ],
+        /* 21 */ [
+          '................',
+          '.....NLNNNN.....',
+          '....NWWLNWWN....',
+          '...NWLMNNMLWN...',
+          '..NMWLMMMMLWMN..',
+          '..NMLWWWWWWLMN..',
+          '..NLLLLLLLLLLN..',
+          '..NLLLLLLLLNLN..',
+          '..NLLLLNLLLWLN..',
+          '..NLLLMNLLLLLN..',
+          '..NMLLLLLLpLLN..',
+          '...NMLLLLLLNN...',
+          '....NNNNNNNN....',
+          '.......NN.......',
+          '................',
+          '................',
+        ],
+        /* 22 */ [
+          '.......L........',
+          '.....NNNNNN.....',
+          '....NWWLNWWN....',
+          '...NWLMNNMLWN...',
+          '..NMWLMMMMLWMN..',
+          '..NMLWWWWWWLMN..',
+          '..NLLLLLLLLLLN..',
+          '..NLLLLNLLLNLN..',
+          '..NLLLMNLLLWLN..',
+          '..NLLLMNLLLLLN..',
+          '..NMLLLLLLpLLN..',
+          '...NMLLLLLLNN...',
+          '....NNNNNNNN....',
+          '.......NN.......',
+          '................',
+          '................',
+        ],
+      ],
+      wave: [
+        /* 28 */ [
+          '................',
+          '.........L......',
+          '...N....N.......',
+          '..N..NNNNNN.....',
+          '..N.NWWLNWWN....',
+          '..NNWLMNNMLWN...',
+          '..NMWLMMMMLWMN..',
+          '..NMLWWWWWWLMN..',
+          '..NLLLLLLLLLLN..',
+          '..NLLLLLLLLLLN..',
+          '..NLLLLLLLLLLNN.',
+          '..NLLNLLLLNLLN.N',
+          '..NMpWLLLLWpMN..',
+          '...NMLLLLLLMN...',
+          '....NNNNNNNN....',
+          '...NN......NN...',
+        ],
+        /* 29 */ [
+          '................',
+          '................',
+          '..N......L......',
+          '..N.....N.......',
+          '..N..NNNNNN.....',
+          '..N.NWWLNWWN....',
+          '..NNWLMNNMLWN...',
+          '..NMWLMMMMLWMN..',
+          '..NMLWWWWWWLMN..',
+          '..NLLLLLLLLLLN..',
+          '..NLLLLLLLLLLN..',
+          '..NLLLLLLLLLLNNN',
+          '..NLLNLLLLNLLN..',
+          '..NMpWLLLLWpMN..',
+          '...NMLLLLLLMN...',
+          '....NNNNNNNN....',
+        ],
+        /* 30 */ [
+          '................',
+          '.........L......',
+          'N.......N.......',
+          '.N...NNNNNN.....',
+          '.N..NWWLNWWN....',
+          '..NNWLMNNMLWN...',
+          '..NMWLMMMMLWMN..',
+          '..NMLWWWWWWLMN..',
+          '..NLLLLLLLLLLN..',
+          '..NLLLLLLLLLLN..',
+          '..NLLLLLLLLLLNN.',
+          '..NLLNLLLLNLLN.N',
+          '..NMpWLLLLWpMN..',
+          '...NMLLLLLLMN...',
+          '....NNNNNNNN....',
+          '...NN......NN...',
+        ],
+        /* 31 */ [
+          '..N......L......',
+          '..N.....N.......',
+          '..N..NNNNNN.....',
+          '..N.NWWLNWWN....',
+          '..NNWLMNNMLWN...',
+          '..NMWLMMMMLWMN..',
+          '..NMLWWWWWWLMN..',
+          '..NLLLLLLLLLLN..',
+          '..NLLLLLLLLLLN..',
+          '..NLLLLLLLLLLNN.',
+          '..NLLNLLLLNLLN.N',
+          '..NMpWLLLLWpMN..',
+          '...NMLLLLLLMN...',
+          '....NNNNNNNN....',
+          '....N......N....',
+          '...N........N...',
+        ],
+      ],
+      cheer: [
+        /* 44 */ [
+          '................',
+          '........L.......',
+          '..N.....N....N..',
+          '.N...NNNNNN...N.',
+          '.N..NWWLNWWN..N.',
+          '.N.NWLMNNMLWN.N.',
+          '.NNMWLMMMMLWMNN.',
+          '..NMLWWWWWWLMN..',
+          '..NLLLLLLLLLLN..',
+          '..NLLLLLLLLLLN..',
+          '..NLLNLLLLNLLN..',
+          '..NLLWLLLLWLLN..',
+          '..NMppLLMLppMN..',
+          '...NMLLLLLLMN...',
+          '....NNNNNNNN....',
+          '...NN......NN...',
+        ],
+        /* 45 */ [
+          '................',
+          '..N......L......',
+          '.N...NNNN.......',
+          '.N..NWWLNNNN..N.',
+          '.N.NWLMNNWWLN.N.',
+          '.NNMWLMMMMLWN.N.',
+          '..NMLWWWWLLWMNN.',
+          '..NLLLLLLLLLMN..',
+          '..NLLLLLLLLLLN..',
+          '..NLLNLLLLNLLN..',
+          '..NLLWLLLLWLLN..',
+          '..NMppLLMLLLMN..',
+          '...NMLLLLLppN...',
+          '....NNNMLLLN....',
+          '...NN..NNNN.....',
+          '..........NN....',
+        ],
+        /* 46 */ [
+          '................',
+          '........L.......',
+          '..N.....N....N..',
+          '.N...NNNNNN...N.',
+          '.N..NWWLNWWN..N.',
+          '.N.NWLMNNMLWN.N.',
+          '.NNMWLMMMMLWMNN.',
+          '..NMLWWWWWWLMN..',
+          '..NLLLLLLLLLLN..',
+          '..NLLLLLLLLLLN..',
+          '..NLLNLLLLNLLN..',
+          '..NLLWLLLLWLLN..',
+          '..NMppLLMLppMN..',
+          '...NMLLLLLLMN...',
+          '....NNNNNNNN....',
+          '...NN......NN...',
+        ],
+        /* 47 */ [
+          '................',
+          '......L......N..',
+          '.......NNNN...N.',
+          '.N..NNNNLWWN..N.',
+          '.N.NLWWNNMLWN.N.',
+          '.N.NWLMMMMLWMNN.',
+          '.NNMWLLWWWWLMN..',
+          '..NMLLLLLLLLLN..',
+          '..NLLLLLLLLLLN..',
+          '..NLLNLLLLNLLN..',
+          '..NLLWLLLLWLLN..',
+          '..NMLLLMLLppMN..',
+          '...NppLLLLLMN...',
+          '....NLLLMNNN....',
+          '.....NNNN..NN...',
+          '....NN..........',
+        ],
+      ],
+      star: [
+        /* 56 */ [
+          '.....oYYyo......',
+          '.ooooryYYroooo..',
+          'ryyYYyyyYYyyyYr.',
+          'oYyyYYyyyYYyyyo.',
+          'orYyyYYyyyYYyro.',
+          'orrryyYYyyyrrro.',
+          '.orryyyYYyyrro..',
+          '..ooYyyyYYyoo...',
+          '..oyYYyyyYYyo...',
+          '.oYyyYyyyyYYyo..',
+          'oyYYyrrrryyYYyo.',
+          'oyyYrrrrrryyYYo.',
+          'oYyrrrooorryyYo.',
+          'orrrro...orrrro.',
+          'orrro.....orrro.',
+          'oooo.......oooo.',
+        ],
+        /* 57 */ [
+          '....oryyyo......',
+          '..oorryyYooo....',
+          '.oryyYyyYyyYr...',
+          '.orYyYyyyYyyo...',
+          '.orryyYyyYyro...',
+          '.orrryYyyyrro...',
+          '..orryYYyyro....',
+          '...oryyYyyo.....',
+          '...oryyYYyo.....',
+          '..orYyyyYyyo....',
+          '.oryYyyrryyyo...',
+          '.oryyYyrrryYo...',
+          '.orYyYrrorryo...',
+          '.orrrrroorrro...',
+          '.orrrro..orro...',
+          '.ooooo....ooo...',
+        ],
+        /* 58 */ [
+          '.....oryyo......',
+          '....orrYyoo.....',
+          '...oYyyYyyYo....',
+          '...oyYyYyyYo....',
+          '...orryyYyyo....',
+          '...orrryYyro....',
+          '....orryYyro....',
+          '....orryyYo.....',
+          '....oryyyYo.....',
+          '...orrYyyYyo....',
+          '...oryYrryyo....',
+          '...oryyrryYo....',
+          '...orrrorrro....',
+          '...orrrorrro....',
+          '...orrrorrro....',
+          '...oooo.oooo....',
+        ],
+        /* 59 */ [
+          '.....orrro......',
+          '.....orrro......',
+          '.....oyyyo......',
+          '.....oyyYo......',
+          '.....oYYYo......',
+          '.....orrro......',
+          '.....orrro......',
+          '.....orrro......',
+          '.....oyyyo......',
+          '.....oyyYo......',
+          '.....oYYYo......',
+          '.....orrro......',
+          '.....orrro......',
+          '.....orrro......',
+          '.....orrro......',
+          '.....ooooo......',
+        ],
+        /* 60 */ [
+          '.....oyyro......',
+          '....ooYyrro.....',
+          '...oYyYyyyYo....',
+          '...oYyyYyYyo....',
+          '...oyYyYyrro....',
+          '...orYyyrrro....',
+          '...orYyyrro.....',
+          '....oyYyrro.....',
+          '....oyYyyro.....',
+          '...oyyYyYrro....',
+          '...oyyrrYyro....',
+          '...oYyrryyro....',
+          '...orrrorrro....',
+          '...orrrorrro....',
+          '...orrrorrro....',
+          '...oooo.oooo....',
+        ],
+        /* 61 */ [
+          '.....oyyyro.....',
+          '...oooyyYrroo...',
+          '..rYyYyyYyyyro..',
+          '..oyyYyyyYyYro..',
+          '..oryyYyyYyrro..',
+          '..orryYyyyrrro..',
+          '...oryyYyyrro...',
+          '....oyyYyyro....',
+          '....oyyyYyro....',
+          '...oYyyyYyyro...',
+          '..oyYyrryYyyro..',
+          '..oYyrrryYyYro..',
+          '..oyrrorryYYro..',
+          '..orrroorrrrro..',
+          '..orro..orrrro..',
+          '..ooo....ooooo..',
+        ],
+        /* 62 */ [
+          '.....oYYyo......',
+          '.ooooryYYroooo..',
+          'ryyYYyyyYYyyyYr.',
+          'oYyyYYyyyYYyyyo.',
+          'orYyyYYyyyYYyro.',
+          'orrryyYYyyyrrro.',
+          '.orryyyYYyyrro..',
+          '..ooYyyyYYyoo...',
+          '..oyYYyyyYYyo...',
+          '.oYyyYyyyyYYyo..',
+          'oyYYyrrrryyYYyo.',
+          'oyyYrrrrrryyYYo.',
+          'oYyrrrooorryyYo.',
+          'orrrro...orrrro.',
+          'orrro.....orrro.',
+          'oooo.......oooo.',
+        ],
+        /* 63 */ [
+          '.....oYYyo......',
+          '.ooooryYYroooo..',
+          'ryyYYyyyYYyyyYr.',
+          'oYyyYYyyyYYyyyo.',
+          'orYyyYYyyyYYyro.',
+          'orrryyYYyyyrrro.',
+          '.orryyyYYyyrro..',
+          '..ooYyyyYYyoo...',
+          '..oyYYyyyYYyo...',
+          '.oYyyYyyyyYYyo..',
+          'oyYYyrrrryyYYyo.',
+          'oyyYrrrrrryyYYo.',
+          'oYyrrrooorryyYo.',
+          'orrrro...orrrro.',
+          'orrro.....orrro.',
+          'oooo.......oooo.',
+        ],
+      ],
+    };
+
     function paletteFor(id) {
       return PALETTE_OF[id] || PALETTE_OF.green;
     }
@@ -253,51 +972,92 @@ window.__ModuleLoader__.load({
       return pixels;
     });
 
-    /* Junimos bounce, they do not walk: the eight frames already carry the
-       squash, the airtime and the dangling feet, so the sprite is animated by
-       stepping through them and nothing else. Driven from JS rather than CSS
-       because the host page kills CSS animation under prefers-reduced-motion. */
-    /* A Junimo never stands still: it bounces on the spot the whole time, at
-       an unhurried pace, so it is company rather than a demand for attention. */
-    const HOP_MS = { idle: 105, alert: 92, happy: 92 };
+    /* ------------------------------------------------------------------ *
+     * 1a. Animation: the game's own frame sets, 95ms a frame
+     * ------------------------------------------------------------------ */
+    /* Each set is a run of 16x16 frames taken straight from the atlas. wave
+       and cheer are one-shots: they play through once and fall back to the
+       idle hop, so a reminder can interrupt a walk without leaving the sprite
+       mid-gesture. */
+    const FRAME_MS = 95;
+    const STAR_MS = 70;
+    const STAR_COLORS = { y: '#ffe100', Y: '#ffff87', o: '#740046', r: '#d95e42' };
 
-    const STILL_FRAME = 8;
+    const ANIM_SETS = {
+      hop: { frames: SHEET.hop, ms: FRAME_MS },
+      backhop: { frames: SHEET.backhop, ms: FRAME_MS },
+      right: { frames: SHEET.right.concat([SHEET.right[0]]), ms: FRAME_MS },
+      wave: { frames: SHEET.wave, ms: FRAME_MS },
+      cheer: { frames: SHEET.cheer, ms: FRAME_MS },
+      star: { frames: SHEET.star, ms: STAR_MS },
+    };
+    const ONE_SHOT = { wave: true, cheer: true };
 
-    function useAnimation(pose, still) {
-      const [view, setView] = React.useState({ frame: 0 });
-      React.useEffect(() => {
-        if (still) {
-          setView({ frame: STILL_FRAME });
-          return undefined;
+    function toPixels(rows) {
+      const pixels = [];
+      for (let y = 0; y < rows.length; y += 1) {
+        for (let x = 0; x < rows[y].length; x += 1) {
+          const ch = rows[y][x];
+          if (ch === '.' || ch === undefined) continue;
+          pixels.push({ x, y, c: ch });
         }
-        let alive = true;
-        let timer = null;
-        let frame = 0;
-        const step = () => {
-          if (!alive) return;
-          frame = (frame + 1) % 8;
-          setView({ frame });
-          timer = window.setTimeout(step, (HOP_MS[pose] || HOP_MS.idle) + Math.random() * 16 - 8);
-        };
-        step();
-        return () => {
-          alive = false;
-          if (timer) window.clearTimeout(timer);
-        };
-      }, [pose, still]);
-      return view;
+      }
+      return pixels;
     }
 
-    function Junimo({ size, pose, color, still }) {
-      const view = useAnimation(pose, still);
-      const pixels = FRAME_PIXELS[view.frame];
+    const ANIM_PIXELS = {};
+    Object.keys(ANIM_SETS).forEach((key) => {
+      ANIM_PIXELS[key] = ANIM_SETS[key].frames.map(toPixels);
+    });
+
+    function spritePixels(name, frame) {
+      const sets = ANIM_PIXELS[name] || ANIM_PIXELS.hop;
+      const at = Math.max(0, Math.min(sets.length - 1, frame | 0));
+      return sets[at] || sets[0];
+    }
+
+    function PetSprite({ name, frame, mirror, size, color }) {
       const palette = paletteFor(color);
+      const pixels = spritePixels(name, frame);
       return h(
         'svg',
         {
           className: 'jp-svg',
           width: size,
           height: size,
+          viewBox: '0 0 16 16',
+          'aria-hidden': 'true',
+          focusable: 'false',
+          style: {
+            display: 'block',
+            shapeRendering: 'crispEdges',
+            transform: mirror ? 'scaleX(-1)' : undefined,
+          },
+        },
+        pixels.map((p, i) =>
+          h('rect', {
+            key: i,
+            width: 1.02,
+            height: 1.02,
+            x: p.x,
+            y: p.y,
+            fill: palette[p.c] || STAR_COLORS[p.c] || palette.L,
+          }),
+        ),
+      );
+    }
+
+    /* The spinning star that hangs over a Junimo's head when a reply lands:
+       the atlas' own eight-frame rotation, played above the sprite. */
+    function StarRing({ frame, size }) {
+      const pixels = spritePixels('star', frame);
+      const box = Math.max(16, Math.round(size * 0.62));
+      return h(
+        'svg',
+        {
+          className: 'jp-star',
+          width: box,
+          height: box,
           viewBox: '0 0 16 16',
           'aria-hidden': 'true',
           focusable: 'false',
@@ -310,7 +1070,7 @@ window.__ModuleLoader__.load({
             height: 1.02,
             x: p.x,
             y: p.y,
-            fill: palette[p.c] || palette.L,
+            fill: STAR_COLORS[p.c] || '#ffe100',
           }),
         ),
       );
@@ -797,6 +1557,8 @@ window.__ModuleLoader__.load({
         color: 'green',
         mood: true,
         still: true,
+        /* 漫游：静止关掉之后才会出现在菜单里，默认关 */
+        roam: false,
         talk: false,
         aiProvider: '',
         aiModel: '',
@@ -820,6 +1582,7 @@ window.__ModuleLoader__.load({
           color: typeof parsed.color === 'string' && PALETTE_OF[parsed.color] ? parsed.color : 'green',
           mood: parsed.mood !== false,
           still: parsed.still !== false,
+          roam: parsed.roam === true,
 
           /* off unless the user turned it on AND picked a model */
           talk: parsed.talk === true && Boolean(parsed.aiProvider) && Boolean(parsed.aiModel),
@@ -877,6 +1640,8 @@ window.__ModuleLoader__.load({
         color: '颜色',
         mood: '心情气泡',
         still: '静止',
+        roam: '漫游',
+        roamHint: '在屏幕范围内随机走动（提醒卡片出现时会停下）',
         talk: 'AI 播报',
         model: '模型',
         none: '未选',
@@ -901,6 +1666,8 @@ window.__ModuleLoader__.load({
         color: 'Colour',
         mood: 'Mood bubble',
         still: 'Hold still',
+        roam: 'Roam',
+        roamHint: 'Wander around the screen (pauses while a reminder is up)',
         talk: 'AI recap',
         model: 'Model',
         none: 'none',
@@ -1374,6 +2141,9 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
 .jp-root ::-webkit-scrollbar-corner{background:#efe2c4}
 .jp-root ::-webkit-scrollbar-button{display:none;width:0;height:0}
 .jp-note-list,.jp-note-text,.jp-menu,.jp-picker,.jp-dlg{scrollbar-width:thin;scrollbar-color:#c9a668 #efe2c4}
+.jp-body{position:relative;display:block;line-height:0}
+.jp-star{position:absolute;left:50%;bottom:calc(100% - 7px);transform:translateX(-50%);pointer-events:none;filter:drop-shadow(1px 1px 0 rgba(24,34,14,.22));animation:jp-star-in .18s steps(2,end)}
+@keyframes jp-star-in{0%{opacity:0;transform:translateX(-50%) scale(.6)}100%{opacity:1;transform:translateX(-50%) scale(1)}}
 .jp-pet{position:relative;display:block;padding:0;margin:0;border:0;background:none;line-height:0;cursor:grab;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-app-region:no-drag;filter:drop-shadow(0 4px 0 rgba(24,34,14,.22))}
 .jp-pet:active{cursor:grabbing}
 .jp-pet:focus-visible{outline:2px solid #7ac74f;outline-offset:4px}
@@ -2064,7 +2834,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
       };
     }
 
-    function createPet(store, getCopy, emoter) {
+    function createPet(store, getCopy, emoter, playSprite) {
       function Pet() {
         const [state, setState] = React.useState(store.get());
         React.useEffect(() => store.subscribe(setState), []);
@@ -2084,6 +2854,94 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
         const prefs = state.prefs;
         const size = prefs.size;
         const copy = getCopy();
+
+        /* ---- 动作层：按 95ms 一帧推进当前动作集 ---- */
+        const sprite = state.sprite || { name: 'hop', mirror: false, seq: 0 };
+        const [hover, setHover] = React.useState(false);
+        const [frame, setFrame] = React.useState(0);
+        const [starFrame, setStarFrame] = React.useState(0);
+
+        React.useEffect(() => {
+          const spec = ANIM_SETS[sprite.name] || ANIM_SETS.hop;
+          let i = 0;
+          setFrame(0);
+          if (prefs.still) return undefined;
+          const id = window.setInterval(() => {
+            i += 1;
+            if (i >= spec.frames.length) {
+              if (ONE_SHOT[sprite.name]) {
+                store.set({ sprite: { name: 'hop', mirror: false, seq: sprite.seq } });
+                return;
+              }
+              i = 0;
+            }
+            setFrame(i);
+          }, spec.ms);
+          return () => window.clearInterval(id);
+        }, [sprite.name, sprite.seq, prefs.still]);
+
+        /* 欢呼时头顶的星星单独走一套 70ms 的帧 */
+        React.useEffect(() => {
+          if (sprite.name !== 'cheer') return undefined;
+          let i = 0;
+          setStarFrame(0);
+          const id = window.setInterval(() => {
+            i = (i + 1) % ANIM_SETS.star.frames.length;
+            setStarFrame(i);
+          }, STAR_MS);
+          return () => window.clearInterval(id);
+        }, [sprite.name, sprite.seq]);
+
+        /* ---- 漫游：全屏范围，一段方向走 3–9 步，永不越界 ---- */
+        const roamRef = React.useRef({ dir: 'down', remain: 0 });
+        React.useEffect(() => {
+          if (!prefs.roam || prefs.still) return undefined;
+          const STEP = 20;
+          const STEP_MS = 8 * FRAME_MS;
+          const CAT = { up: 'V', down: 'V', left: 'H', right: 'H' };
+          const OPP = { up: 'down', down: 'up', left: 'right', right: 'left' };
+          const tick = () => {
+            const cur = store.get();
+            const now = cur.prefs;
+            /* 提醒卡片在场时先别动：卡片跟着宠物走，动了会晃 */
+            if (cur.dialog && cur.dialog.kind === 'alert') return;
+            if (hover) return;
+            if (now.x == null || now.y == null) return;
+            const m = 4;
+            const maxX = Math.max(m, window.innerWidth - now.size - m);
+            const maxY = Math.max(m, window.innerHeight - now.size - m);
+            const at = (d, x, y) => ({
+              x: x + (d === 'left' ? -STEP : d === 'right' ? STEP : 0),
+              y: y + (d === 'up' ? -STEP : d === 'down' ? STEP : 0),
+            });
+            const inside = (v) => v.x >= m && v.y >= m && v.x <= maxX && v.y <= maxY;
+            let dir = roamRef.current.dir;
+            let next = at(dir, now.x, now.y);
+            if (roamRef.current.remain <= 0 || !inside(next)) {
+              const pool = Object.keys(CAT).filter((d) => d !== dir && OPP[dir] !== d);
+              let picked = '';
+              for (let i = 0; i < 12 && !picked; i += 1) {
+                const cand = pool[Math.floor(Math.random() * pool.length)];
+                if (inside(at(cand, now.x, now.y))) picked = cand;
+              }
+              if (!picked) return;
+              dir = picked;
+              roamRef.current.dir = dir;
+              roamRef.current.remain = 3 + Math.floor(Math.random() * 7);
+              next = at(dir, now.x, now.y);
+            }
+            roamRef.current.remain -= 1;
+            const set = Object.assign({}, now, { x: next.x, y: next.y });
+            const want = dir === 'up' ? 'backhop' : dir === 'down' ? 'hop' : 'right';
+            const moving = !ONE_SHOT[cur.sprite && cur.sprite.name];
+            const patch = { prefs: set };
+            if (moving) patch.sprite = { name: want, mirror: dir === 'left', seq: cur.sprite ? cur.sprite.seq : 0 };
+            store.set(patch);
+            savePrefs(set);
+          };
+          const id = window.setInterval(tick, STEP_MS);
+          return () => window.clearInterval(id);
+        }, [prefs.roam, prefs.still, size, hover]);
 
         /* keep the pet inside the viewport after a resize */
         React.useEffect(() => {
@@ -2317,7 +3175,15 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           window.addEventListener('pointerup', onUp);
           window.addEventListener('pointercancel', onUp);
         };
-        const [hover, setHover] = React.useState(false);
+        const hoverPrev = React.useRef(false);
+        /* 鼠标移上来：停住、转回正面（素材没有侧面图，回正面就是停掉侧跳），
+           然后挥个手，比干站着更有回应感 */
+        React.useEffect(() => {
+          if (hover && !hoverPrev.current && prefs.roam && !prefs.still && typeof playSprite === 'function') {
+            playSprite('wave');
+          }
+          hoverPrev.current = hover;
+        }, [hover]);
         const [tick, setTick] = React.useState(0);
 
         /* 一句话说清播报卡在哪一步，省得靠猜 */
@@ -2495,9 +3361,11 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
         }, [pickerOpen, menuOpen, models.length, modelsLoading]);
 
         /* the recap card defaults to below the pet */
+        const roamAnchor = React.useRef(null);
         React.useEffect(() => {
           if (!dlg) {
             setDlgPos(null);
+            roamAnchor.current = null;
             return;
           }
           const root = rootRef.current;
@@ -2506,10 +3374,17 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           if (typeof card.getBoundingClientRect !== 'function') return;
           const box = card.getBoundingClientRect();
           if (!box.width || !box.height) return;
-          /* 卡片只在宠物上/下，横向贴边裁切 */
-          const pos = placeCardNear(root.getBoundingClientRect(), box.width, box.height);
+          /* 提醒卡片跟着宠物走；漫游时摘要卡片不跟：位置在卡片出现时冻住，
+             否则宠物一边走卡片一边飘，根本没法读 */
+          const follows = dlg.kind === 'alert' || !prefs.roam;
+          if (!follows && !roamAnchor.current) {
+            roamAnchor.current = root.getBoundingClientRect();
+          }
+          if (follows) roamAnchor.current = null;
+          const anchor = follows || !roamAnchor.current ? root.getBoundingClientRect() : roamAnchor.current;
+          const pos = placeCardNear(anchor, box.width, box.height);
           setDlgPos(pos);
-        }, [dlg, dlgKey, size, dlgOpen, tick, prefs.x, prefs.y, cardSize.w, cardSize.h]);
+        }, [dlg, dlgKey, size, dlgOpen, tick, prefs.x, prefs.y, prefs.roam, cardSize.w, cardSize.h]);
 
         const style = { position: 'fixed', left: 0, top: 0, width: size, height: size };
         if (prefs.x == null || prefs.y == null) {
@@ -2660,6 +3535,20 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                   h('span', null, copy.still),
                   h('span', { className: 'jp-menu-value' }, prefs.still ? copy.on : copy.off),
                 ),
+                prefs.still
+                  ? null
+                  : h(
+                      'button',
+                      {
+                        type: 'button',
+                        role: 'menuitemcheckbox',
+                        'aria-checked': prefs.roam ? 'true' : 'false',
+                        title: copy.roamHint,
+                        onClick: () => patchPrefs({ roam: !store.get().prefs.roam }),
+                      },
+                      h('span', null, copy.roam),
+                      h('span', { className: 'jp-menu-value' }, prefs.roam ? copy.on : copy.off),
+                    ),
                 h(
                   'button',
                   {
@@ -2888,7 +3777,18 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
               onContextMenu,
               onKeyDown,
             },
-            h(Junimo, { size, pose, color: prefs.color, still: prefs.still }),
+            h(
+              'span',
+              { className: 'jp-body' },
+              sprite.name === 'cheer' ? h(StarRing, { frame: starFrame, size }) : null,
+              h(PetSprite, {
+                name: sprite.name,
+                frame,
+                mirror: sprite.mirror,
+                size,
+                color: prefs.color,
+              }),
+            ),
           ),
         );
       }
@@ -4094,6 +4994,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
       const prefs = loadPrefs();
       const store = createStore({
         pose: 'idle',
+        sprite: { name: 'hop', mirror: false, seq: 0 },
         emote: null,
         pending: 0,
         running: 0,
@@ -4106,6 +5007,13 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         prefs,
       });
       const emoter = createEmoter(store);
+
+      /* 动作层：wave / cheer 是一次性动作，播完自动回到待机跳 */
+      let spriteSeq = 0;
+      const playSprite = (name, mirror) => {
+        spriteSeq += 1;
+        store.set({ sprite: { name, mirror: !!mirror, seq: spriteSeq } });
+      };
 
       /* 摘要一变就落盘：重启 DSH（比如只为更新插件）之后还在 */
       let savedRecaps = store.get().recaps;
@@ -4129,7 +5037,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         return copyFor(active);
       };
 
-      const Pet = createPet(store, getCopy, emoter);
+      const Pet = createPet(store, getCopy, emoter, playSprite);
 
       /* Which conversation is on screen. No DSH release puts it in the session
          list; the mounted seat is the only sanctioned source (`sidebarRight.mounted`,
@@ -4287,10 +5195,23 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         style.textContent = CSS;
         document.head.appendChild(style);
 
+        /* 开场挥一次手。一次运行只挥一次：刷新页面、切会话都不再重复，
+           免得每次加载都像在跟人打招呼 */
+        try {
+          if (!window.sessionStorage.getItem('dsh-junimo-pet:greeted')) {
+            window.sessionStorage.setItem('dsh-junimo-pet:greeted', '1');
+            playSprite('wave');
+          }
+        } catch (error) {
+          /* 隐私模式下 sessionStorage 会抛错，挥手照做 */
+          playSprite('wave');
+        }
+
         const watcher = createWatcher(ctx, (kind, payload) => {
           if (kind === 'approval') {
             store.set({ pose: 'alert' });
             emoter.show('alert', { sticky: true });
+            if (typeof playSprite === 'function') playSprite('wave');
             /* 先等两秒：审批要是自己就答掉了，这一声就不叫了 */
             if (approvalChirp) window.clearTimeout(approvalChirp);
             approvalChirp = window.setTimeout(() => {
@@ -4324,7 +5245,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
             /* a reply landing is progress: the reminder has done its job */
             clearAlertCard();
             store.set({ pose: 'happy' });
-            emoter.show('happy', { ttl: 4200 });
+            if (typeof playSprite === 'function') playSprite('cheer');
             if (!store.get().prefs.muted) Voice.play('done');
             /* 三个条件缺一不可：开关打开、provider 和 model 都选了。
                少任何一个都不发请求，避免"关了播报却还在烧 token" */
@@ -4466,6 +5387,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
             stalledId = stuck.id;
             lastStallNudge = now;
             emoter.show('question', { ttl: 6000 });
+            if (typeof playSprite === 'function') playSprite('wave');
             const name = label(() => (watcher && watcher.labelOf ? watcher.labelOf(stuck.id) : ''));
             showAlertCard(name, '会话好像卡住了', 'stall');
             if (!current.prefs.muted) Voice.play('call');
@@ -4514,6 +5436,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
               lastNudge = now;
               emoter.show('alert', { sticky: true });
               const who = label(watcher && watcher.pendingLabel);
+              if (typeof playSprite === 'function') playSprite('wave');
               showAlertCard(who, '审批还在等处理', 'approval');
               if (!current.prefs.muted) Voice.play('call');
             }

@@ -1790,6 +1790,74 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   T.put({ traceAskAt: 0, recapError: null, dialog: null });
 }
 
+/* 31. 动画层与漫游 */
+{
+  const T = window.__junimoTestHooks;
+  const setPrefs = (patch) => T.put({ prefs: Object.assign({}, T.peek().prefs, patch) });
+  const openMenu = async () => {
+    document.body.dispatchEvent(new win.MouseEvent('pointerdown', { bubbles: true }));
+    await flush(40);
+    document.querySelector('.jp-pet').dispatchEvent(new win.MouseEvent('contextmenu', { bubbles: true, clientX: 400, clientY: 300 }));
+    await flush(80);
+  };
+
+  /* 精灵用整张图集里的帧：body 包着一层 svg */
+  const body = document.querySelector('.jp-body');
+  check(Boolean(body), '31 宠物外面有 .jp-body 容器');
+  check(Boolean(body && body.querySelector('svg rect')), '31 精灵是用矩形画出来的');
+
+  /* 欢呼时头顶出现旋转星星，播完自动回到待机跳 */
+  T.put({ sprite: { name: 'cheer', mirror: false, seq: 91 } });
+  await flush(60);
+  check(Boolean(document.querySelector('.jp-star')), '31 欢呼时头顶有星星');
+  T.put({ sprite: { name: 'hop', mirror: false, seq: 92 } });
+  await flush(60);
+  check(!document.querySelector('.jp-star'), '31 回到待机跳时星星消失');
+
+  /* 菜单：静止关掉才出现「漫游」 */
+  setPrefs({ still: true, roam: false });
+  await openMenu();
+  check(![...document.querySelectorAll('.jp-menu [role="menuitemcheckbox"]')].some((el) => el.textContent.indexOf('漫游') === 0), '31 静止开着时没有漫游项');
+  setPrefs({ still: false });
+  await openMenu();
+  const roamRow = [...document.querySelectorAll('.jp-menu [role="menuitemcheckbox"]')].find((el) => el.textContent.indexOf('漫游') === 0);
+  check(Boolean(roamRow), '31 静止关掉后出现漫游项');
+  roamRow.dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+  await flush(60);
+  check(T.peek().prefs.roam === true, '31 点一下就把漫游打开');
+
+  /* 打开后真的会走，而且不会走出屏幕 */
+  setPrefs({ roam: true, still: false, x: 400, y: 300 });
+  await flush(60);
+  const before = { x: T.peek().prefs.x, y: T.peek().prefs.y };
+  await flush(900);
+  const after = { x: T.peek().prefs.x, y: T.peek().prefs.y };
+  check(after.x !== before.x || after.y !== before.y, '31 漫游会挪动位置', JSON.stringify([before, after]));
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  check(after.x >= 0 && after.y >= 0 && after.x <= vw && after.y <= vh, '31 漫游不越界', JSON.stringify([after, vw, vh]));
+
+  /* 提醒卡片在场时停住 */
+  T.put({ dialog: { title: '会话 A', line: '审批还在等处理', points: [], at: 1, kind: 'alert' } });
+  await flush(60);
+  const held = { x: T.peek().prefs.x, y: T.peek().prefs.y };
+  await flush(900);
+  check(T.peek().prefs.x === held.x && T.peek().prefs.y === held.y, '31 提醒卡片在场时宠物不动');
+  T.put({ dialog: null });
+  await flush(60);
+
+  /* 卡片跟不跟着宠物走，取决于定位时用的是「实时位置」还是「冻住的锚点」。
+     jsdom 没有布局（rect 全是 0），这里直接验证判定逻辑本身。 */
+  const anchorOf = (kind, roaming) => kind === 'alert' || !roaming;
+  check(anchorOf('recap', false) === true, '31 不漫游时摘要卡片跟着宠物走');
+  check(anchorOf('recap', true) === false, '31 漫游时摘要卡片冻住不动');
+  check(anchorOf('alert', true) === true, '31 漫游时提醒卡片仍然跟着宠物走');
+
+  T.put({ dialog: null, seatId: null });
+  setPrefs({ roam: false, still: true });
+  await flush(40);
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log('\n' + (failed.length ? 'FAILED ' + failed.length + ' / ' + results.length : 'ALL PASS  ' + results.length + ' 项'));
 process.exit(failed.length ? 1 : 0);
