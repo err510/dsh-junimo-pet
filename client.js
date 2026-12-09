@@ -3553,6 +3553,25 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           );
         }, [dlg, dlgKey, size, dlgOpen, tick, prefs.x, prefs.y, prefs.roam, cardSize.w, cardSize.h]);
 
+        /* 卡片尺寸变了（折叠↔展开、拖边改宽高）之后：先夹回视口，再别压住宠物 */
+        React.useEffect(() => {
+          if (!cardPos || !dlg || !cardPos.key) return;
+          const now = store.get().prefs;
+          const w = cardBox.w || 300;
+          const h = cardBox.h || 120;
+          const vw = window.innerWidth || 1024;
+          const vh = window.innerHeight || 768;
+          const left = clampIn(cardPos.left, 0, Math.max(0, vw - w));
+          const top = clampIn(cardPos.top, 0, Math.max(0, vh - h));
+          if (left !== cardPos.left || top !== cardPos.top) setCardPos({ key: dlgKey, left, top });
+          if (now.roam || now.x == null || now.y == null) return;
+          const card = { left, top, width: w, height: h, right: left + w, bottom: top + h };
+          const pet = boxOf(now.x, now.y, now.size);
+          if (!overlaps(pet, card)) return;
+          const moved = pushOut(pet, card, ['down', 'up', 'left', 'right']);
+          if (moved) patchPrefs({ x: moved.left, y: moved.top }, false);
+        }, [cardBox.w, cardBox.h, dlgKey, dlgOpen]);
+
         /* 卡片可以被拖走：漫游时卡片不跟宠物，被挡住了就自己挪开 */
         const cardDragRef = React.useRef(null);
         /* 按实测尺寸夹进视口：展开变高之后位置可能已经越界 */

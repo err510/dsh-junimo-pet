@@ -2002,6 +2002,37 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   );
   T.put({ emote: null });
 
+  /* 卡片贴在下边缘时展开变高：仍在屏幕内，且不压宠物 */
+  {
+    const el3 = document.querySelector('.jp-dlg');
+    /* 先当它是折叠状态（矮），把它拖到下边缘 */
+    Object.defineProperty(el3, 'offsetHeight', { configurable: true, get: () => 60 });
+    el3.querySelector('.jp-dlg-head').dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+    await flush(120);
+    const cs3 = cardRectNow();
+    const my3 = 768 - 60 - cs3.top;
+    el3.dispatchEvent(new win.MouseEvent('pointerdown', { bubbles: true, clientX: 0, clientY: 0 }));
+    el3.dispatchEvent(new win.MouseEvent('pointermove', { bubbles: true, clientX: 0, clientY: my3 }));
+    el3.dispatchEvent(new win.MouseEvent('pointerup', { bubbles: true, clientX: 0, clientY: my3 }));
+    await flush(120);
+    const lowCard = cardRectNow();
+    /* 宠物正好蹲在卡片上方 */
+    setPrefs({ x: lowCard.left + 80, y: 768 - 60 - 96 - 8 });
+    await flush(120);
+    /* 展开：卡片变高，会往上顶 */
+    Object.defineProperty(el3, 'offsetHeight', { configurable: true, get: () => 240 });
+    el3.querySelector('.jp-dlg-head').dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+    await flush(160);
+    const cE = cardRectNow();
+    const pE = T.peek().prefs;
+    const hitE = !(pE.x + pE.size <= cE.left || cE.left + 300 <= pE.x || pE.y + pE.size <= cE.top || cE.top + 240 <= pE.y);
+    check(cE.top >= 0 && cE.top + 240 <= 768, '31 贴下边缘的卡片展开后仍在屏幕内', JSON.stringify([cE.top]));
+    check(!hitE, '31 贴下边缘的卡片展开后不压宠物', JSON.stringify([pE.x, pE.y, cE.left, cE.top]));
+    check(pE.y >= 0 && pE.y + pE.size <= 768, '31 被让开的宠物也在屏幕内', JSON.stringify([pE.y]));
+    el3.querySelector('.jp-dlg-head').dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+    await flush(120);
+  }
+
   /* 漫游时宠物不会走进卡片里 */
   T.put({ dialog: null, seatId: null, dismissedAt: Date.now() });
   await flush(60);
