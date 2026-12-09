@@ -1896,6 +1896,67 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   await flush(140);
   check(document.querySelector('.jp-dlg').style.left === leftAfter, '31 拖过的卡片不再被自动摆放挪回去', document.querySelector('.jp-dlg').style.left);
 
+  /* 宠物围着卡片落位：上 → 下 → 侧面 */
+  const SIZE = 96;
+  const BUBBLE = Math.round(Math.max(48, SIZE * 0.79)) + 3;
+  const cardAt = (left, top, w, h) => ({ left, top, width: w, height: h, right: left + w, bottom: top + h });
+  const mid = T.petSpot(cardAt(400, 400, 300, 120), SIZE, BUBBLE);
+  check(mid.side === 'up', '31 上方放得下就站卡片上方', JSON.stringify(mid));
+  check(mid.y + SIZE === 400 - 8, '31 站上方时贴着卡片（间距 8）', JSON.stringify(mid));
+  check(mid.x + SIZE / 2 === 400 + 150, '31 站上方时在卡片中垂线上', JSON.stringify(mid));
+  const low = T.petSpot(cardAt(400, 0, 300, 120), SIZE, BUBBLE);
+  check(low.side === 'down', '31 上方放不下就退到卡片下方', JSON.stringify(low));
+  check(low.y === 0 + 120 + 8, '31 站下方时贴着卡片下沿', JSON.stringify(low));
+  const tall = T.petSpot(cardAt(400, 100, 300, 500), SIZE, BUBBLE);
+  check(tall.side === 'left' || tall.side === 'right', '31 上下都放不下才站侧面', JSON.stringify(tall));
+  check(tall.x + SIZE <= 400 || tall.x >= 700, '31 站侧面时不压住卡片', JSON.stringify(tall));
+
+  /* 关掉漫游：宠物落回卡片旁边（按上面的规则） */
+  T.put({ dialog: null, seatId: null, dismissedAt: Date.now() });
+  await flush(80);
+  setPrefs({ roam: true, still: false, x: 500, y: 400 });
+  T.put({ seatId: 'sess-spot', recaps: {}, dialog: null, pinnedUntil: Date.now() + 60_000, dismissedAt: 0, closedAt: 0 });
+  T.putRecap('sess-spot', { at: 9, title: '会话', line: '落位', points: [] });
+  for (let i = 0; i < 40 && !document.querySelector('.jp-dlg'); i += 1) await flush(20);
+  const cardNow = document.querySelector('.jp-dlg');
+  cardNow.dispatchEvent(new win.MouseEvent('pointerdown', { bubbles: true, clientX: 500, clientY: 400 }));
+  cardNow.dispatchEvent(new win.MouseEvent('pointermove', { bubbles: true, clientX: 460, clientY: 120 }));
+  cardNow.dispatchEvent(new win.MouseEvent('pointerup', { bubbles: true, clientX: 460, clientY: 120 }));
+  await flush(80);
+  const cardRect = {
+    left: parseFloat(document.querySelector('.jp-dlg').style.left) || 0,
+    top: parseFloat(document.querySelector('.jp-dlg').style.top) || 0,
+    width: 300,
+    height: 120,
+  };
+  cardRect.right = cardRect.left + cardRect.width;
+  cardRect.bottom = cardRect.top + cardRect.height;
+  setPrefs({ roam: false });
+  await flush(160);
+  const spot = T.petSpot(cardRect, SIZE, BUBBLE);
+  const landed = T.peek().prefs;
+  check(
+    landed.x === spot.x && landed.y === spot.y,
+    '31 关掉漫游后落在卡片旁边（按规则算的位置）',
+    JSON.stringify([landed.x, landed.y, spot, cardRect]),
+  );
+
+  /* 没漫游时拖卡片：宠物跟着卡片一起挪 */
+  const petBefore = { x: T.peek().prefs.x, y: T.peek().prefs.y };
+  const cardEl2 = document.querySelector('.jp-dlg');
+  const leftBefore2 = parseFloat(cardEl2.style.left) || 0;
+  cardEl2.dispatchEvent(new win.MouseEvent('pointerdown', { bubbles: true, clientX: 300, clientY: 300 }));
+  cardEl2.dispatchEvent(new win.MouseEvent('pointermove', { bubbles: true, clientX: 360, clientY: 340 }));
+  cardEl2.dispatchEvent(new win.MouseEvent('pointerup', { bubbles: true, clientX: 360, clientY: 340 }));
+  await flush(80);
+  const leftAfter2 = parseFloat(document.querySelector('.jp-dlg').style.left) || 0;
+  const petAfter = T.peek().prefs;
+  check(
+    petAfter.x - petBefore.x === leftAfter2 - leftBefore2,
+    '31 不漫游时拖卡片，宠物跟着卡片走（相对位置不变）',
+    JSON.stringify([petBefore, petAfter, leftBefore2, leftAfter2]),
+  );
+
   T.put({ dialog: null, seatId: null });
   setPrefs({ roam: false, still: true });
   await flush(40);
