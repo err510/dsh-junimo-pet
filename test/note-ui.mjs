@@ -1892,9 +1892,31 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   await flush(60);
   const leftAfter = document.querySelector('.jp-dlg').style.left;
   check(leftAfter !== leftBefore, '31 卡片可以拖到别的位置', leftBefore + ' → ' + leftAfter);
-  setPrefs({ x: 120, y: 90 });
+  const petBefore3 = { x: T.peek().prefs.x, y: T.peek().prefs.y };
+  const topAfter = parseFloat(document.querySelector('.jp-dlg').style.top) || 0;
+  setPrefs({ x: petBefore3.x - 40, y: petBefore3.y - 20 });
   await flush(140);
-  check(document.querySelector('.jp-dlg').style.left === leftAfter, '31 拖过的卡片不再被自动摆放挪回去', document.querySelector('.jp-dlg').style.left);
+  const movedCard = document.querySelector('.jp-dlg');
+  check(
+    (parseFloat(movedCard.style.left) || 0) === (parseFloat(leftAfter) || 0) - 40 &&
+      (parseFloat(movedCard.style.top) || 0) === topAfter - 20,
+    '31 拖宠物时卡片跟着整组平移',
+    JSON.stringify([leftAfter, movedCard.style.left, topAfter, movedCard.style.top]),
+  );
+
+  /* 把卡片往屏幕外拖：整组被夹住，宠物不会被卡片压住 */
+  const el3 = document.querySelector('.jp-dlg');
+  el3.dispatchEvent(new win.MouseEvent('pointerdown', { bubbles: true, clientX: 300, clientY: 300 }));
+  el3.dispatchEvent(new win.MouseEvent('pointermove', { bubbles: true, clientX: 300, clientY: 3000 }));
+  el3.dispatchEvent(new win.MouseEvent('pointerup', { bubbles: true, clientX: 300, clientY: 3000 }));
+  await flush(120);
+  const p3 = T.peek().prefs;
+  const c3 = document.querySelector('.jp-dlg');
+  const cl3 = parseFloat(c3.style.left) || 0;
+  const ct3 = parseFloat(c3.style.top) || 0;
+  check(ct3 + 120 <= vh + 1 && p3.y + p3.size <= vh + 1, '31 拖到屏幕外时整组都被夹在屏幕内', JSON.stringify([ct3, p3.y, vh]));
+  const overlap = !(p3.x + p3.size <= cl3 || cl3 + 300 <= p3.x || p3.y + p3.size <= ct3 || ct3 + 120 <= p3.y);
+  check(!overlap, '31 宠物和摘要卡片不互相遮挡', JSON.stringify([p3.x, p3.y, cl3, ct3]));
 
   /* 宠物围着卡片落位：上 → 下 → 侧面 */
   const SIZE = 96;

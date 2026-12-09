@@ -2142,6 +2142,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
 .jp-root ::-webkit-scrollbar-button{display:none;width:0;height:0}
 .jp-note-list,.jp-note-text,.jp-menu,.jp-picker,.jp-dlg{scrollbar-width:thin;scrollbar-color:#c9a668 #efe2c4}
 .jp-root.jp-roaming{transition:left .76s linear,top .76s linear}
+.jp-dlg.jp-dlg-moving{transition:left .76s linear,top .76s linear}
 .jp-body{position:relative;display:block;line-height:0}
 .jp-star{position:absolute;left:50%;bottom:calc(100% - 7px);transform:translateX(-50%);pointer-events:none;filter:drop-shadow(1px 1px 0 rgba(24,34,14,.22));animation:jp-star-in .18s steps(2,end)}
 @keyframes jp-star-in{0%{opacity:0;transform:translateX(-50%) scale(.6)}100%{opacity:1;transform:translateX(-50%) scale(1)}}
@@ -2423,7 +2424,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
        emote bubble: the Junimo never talks, this is the little note it pins
        next to you. Pinned for a while when it first appears, then it only
        shows while the pointer is on the pet. */
-    function Dialog({ title, line, points, open, onToggle, onClose, style, fontPx, visible, refEl, kind, pager, cardSize, onResizeStart, dragGuard, drag }) {
+    function Dialog({ title, line, points, open, onToggle, onClose, style, fontPx, visible, refEl, kind, pager, cardSize, onResizeStart, dragGuard, drag, moving }) {
       const items = Array.isArray(points) ? points : [];
       const fixW = cardSize && cardSize.w > 0 ? cardSize.w : 0;
       const fixH = cardSize && cardSize.h > 0 ? cardSize.h : 0;
@@ -2487,7 +2488,11 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
       return h(
         'div',
         {
-          className: 'jp-dlg' + (canCopy ? ' jp-dlg-has-copy' : '') + (visible ? '' : ' jp-dlg-hidden'),
+          className:
+            'jp-dlg' +
+            (canCopy ? ' jp-dlg-has-copy' : '') +
+            (visible ? '' : ' jp-dlg-hidden') +
+            (moving ? ' jp-dlg-moving' : ''),
           ref: refEl,
           'data-junimo-dialog': '',
           role: 'status',
@@ -2870,8 +2875,9 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
       };
     }
 
-    /* 卡片锚点：漫游时摘要卡片冻在这个位置，测试也读它 */
-    const cardAnchor = { current: null };
+    /* 卡片锚点：漫游时摘要卡片冻在这个位置，测试也读它
+       （名字带 Probe，别和 Pet 里的 cardAnchor 状态撞上） */
+    const cardAnchorProbe = { current: null };
 
     function createPet(store, getCopy, emoter, playSprite) {
       function Pet() {
@@ -2902,6 +2908,8 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
         /* 漫游时卡片冻住用的锚点、用户手动摆过的卡片位置、正在拖宠物、正在归位 */
         const roamAnchor = React.useRef(null);
         const [cardPos, setCardPos] = React.useState(null);
+        /* 漫游关着时卡片相对宠物的位置：两者当一个整体平移，谁也不遮谁 */
+        const [cardAnchor, setCardAnchor] = React.useState(null);
         const [dragging, setDragging] = React.useState(false);
         const [cardBox, setCardBox] = React.useState({ w: 0, h: 0 });
         const [returning, setReturning] = React.useState(false);
@@ -3109,16 +3117,21 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           const moved = Math.abs(event.clientX - info.startX) + Math.abs(event.clientY - info.startY) > 4;
           if (!moved && !info.moved) return;
           info.moved = true;
-          const maxX = Math.max(0, window.innerWidth - store.get().prefs.size - 4);
-          const maxY = Math.max(0, window.innerHeight - store.get().prefs.size - 4);
+          const cur = store.get().prefs;
+          let nx = event.clientX - info.dx;
+          let ny = event.clientY - info.dy;
+          const attach = Boolean(cardAnchor) && !cur.roam;
+          if (attach) {
+            /* 卡片跟着一起动：两边都不能出屏幕，也不能互相压住 */
+            const bounds = groupBounds(cur.size, cardAnchor);
+            nx = clampIn(nx, bounds.minX, bounds.maxX);
+            ny = clampIn(ny, bounds.minY, bounds.maxY);
+          } else {
+            nx = Math.min(Math.max(0, nx), Math.max(0, window.innerWidth - cur.size - 4));
+            ny = Math.min(Math.max(0, ny), Math.max(0, window.innerHeight - cur.size - 4));
+          }
           /* dragging is a hot path: update state only, write to disk on release */
-          patchPrefs(
-            {
-              x: Math.min(Math.max(0, event.clientX - info.dx), maxX),
-              y: Math.min(Math.max(0, event.clientY - info.dy), maxY),
-            },
-            false,
-          );
+          patchPrefs({ x: nx, y: ny }, false);
         };
 
         /* 拖动收尾：正常 pointerup 之外，pointercancel、窗口失焦、以及
@@ -3430,6 +3443,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
         /* 漫游关掉：宠物自己回到摘要卡片旁边，并转回正面 */
         React.useEffect(() => {
           setCardPos(null);
+          setCardAnchor(null);
         }, [dlgKey]);
 
         const roamWas = React.useRef(prefs.roam);
@@ -3446,8 +3460,10 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
             /* 气泡实际是 max(48, size*0.79) 见方，再留 3px 间隙 */
             const bubbleH = Math.round(Math.max(48, now.prefs.size * 0.79)) + 3;
             const spot = placePetNearCard(card, now.prefs.size, bubbleH);
-            /* 站到卡片下方或侧面时，自动摆放会反着来，所以把卡片钉住 */
-            if (spot.side !== 'up') setCardPos({ key: dlgKey, left: pos.left, top: pos.top });
+            /* 卡片留在漫游时显示的位置，宠物站到它旁边，两者从此当一个整体 */
+            const base = pos;
+            setCardPos({ key: dlgKey, left: base.left, top: base.top });
+            setCardAnchor({ dx: base.left - spot.x, dy: base.top - spot.y });
             const next = Object.assign({}, now.prefs, { x: spot.x, y: spot.y });
             setReturning(true);
             store.set({ prefs: next });
@@ -3498,9 +3514,11 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           if (!follows && !roamAnchor.current) roamAnchor.current = live;
           if (follows) roamAnchor.current = null;
           const anchor = follows || !roamAnchor.current ? live : roamAnchor.current;
-          cardAnchor.current = anchor;
+          cardAnchorProbe.current = anchor;
           setCardBox((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
           const pos = placeCardNear(anchor, w, h);
+          /* 漫游关着：把卡片相对宠物的位置记下来，之后整组一起动 */
+          if (follows && !cardAnchor) setCardAnchor({ dx: pos.left - live.left, dy: pos.top - live.top });
           /* 位置没变就别 setState：dlg 每次渲染都是新对象，会把这个 effect
              重新叫起来，白白多渲染一轮 */
           setDlgPos((prev) =>
@@ -3520,12 +3538,37 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
             top: Math.min(Math.max(0, pos.top), Math.max(0, (window.innerHeight || 768) - ch)),
           };
         };
+        /* 宠物 + 卡片当作一个整体时的可动范围：两边都得留在屏幕里 */
+        const groupBounds = (size, anchor) => {
+          const vw = window.innerWidth || 1024;
+          const vh = window.innerHeight || 768;
+          const cw = cardBox.w || 300;
+          const ch = cardBox.h || 120;
+          const minX = Math.max(0, -anchor.dx);
+          const maxX = Math.max(minX, Math.min(vw - size, vw - cw - anchor.dx));
+          const minY = Math.max(0, -anchor.dy);
+          const maxY = Math.max(minY, Math.min(vh - size, vh - ch - anchor.dy));
+          return { minX, maxX, minY, maxY };
+        };
+        const clampIn = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
+        /* 卡片现在画在哪儿：漫游关着、又有相对位置时，卡片跟着宠物走 */
+        const cardShown = () => {
+          const now = store.get().prefs;
+          const attach = Boolean(cardAnchor) && !now.roam && now.x != null && now.y != null;
+          const raw = attach
+            ? { left: now.x + cardAnchor.dx, top: now.y + cardAnchor.dy }
+            : cardPos && cardPos.key === dlgKey
+              ? cardPos
+              : dlgPos;
+          return clampCard(raw);
+        };
+
         const cardDrag = {
           onPointerDown: (event) => {
             const target = event.target;
             if (target && target.closest && target.closest('button,[data-jp-grip],[data-jp-pager]')) return;
             if (event.button != null && event.button !== 0) return;
-            const base = clampCard(cardPos && cardPos.key === dlgKey ? cardPos : dlgPos);
+            const base = cardShown();
             if (!base) return;
             cardDragRef.current = {
               id: event.pointerId,
@@ -3553,16 +3596,17 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
             const h = (el && el.offsetHeight) || 120;
             const left = Math.min(Math.max(0, window.innerWidth - w), Math.max(0, info.left + dx));
             const top = Math.min(Math.max(0, window.innerHeight - h), Math.max(0, info.top + dy));
-            const rounded = { key: dlgKey, left: Math.round(left), top: Math.round(top) };
-            /* 没在漫游：卡片是锚点，宠物跟着卡片一起挪，保持相对位置 */
-            const prev = clampCard(cardPos && cardPos.key === dlgKey ? cardPos : dlgPos);
             const nowPrefs = store.get().prefs;
-            if (prev && !nowPrefs.roam && nowPrefs.x != null && nowPrefs.y != null) {
-              const nx = Math.min(Math.max(0, nowPrefs.x + rounded.left - prev.left), Math.max(0, window.innerWidth - nowPrefs.size - 4));
-              const ny = Math.min(Math.max(0, nowPrefs.y + rounded.top - prev.top), Math.max(0, window.innerHeight - nowPrefs.size - 4));
+            const attach = Boolean(cardAnchor) && !nowPrefs.roam && nowPrefs.x != null && nowPrefs.y != null;
+            if (attach) {
+              /* 整组平移：卡片到哪，宠物跟到哪，相对位置一点不变 */
+              const bounds = groupBounds(nowPrefs.size, cardAnchor);
+              const nx = clampIn(left - cardAnchor.dx, bounds.minX, bounds.maxX);
+              const ny = clampIn(top - cardAnchor.dy, bounds.minY, bounds.maxY);
               if (nx !== nowPrefs.x || ny !== nowPrefs.y) patchPrefs({ x: nx, y: ny }, false);
+            } else {
+              setCardPos({ key: dlgKey, left: Math.round(left), top: Math.round(top) });
             }
-            setCardPos(rounded);
           },
           onPointerUp: (event) => {
             const info = cardDragRef.current;
@@ -3572,15 +3616,12 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           },
         };
 
-        const cardPosNow = cardPos && cardPos.key === dlgKey ? cardPos : dlgPos;
-        const vw = window.innerWidth || 1024;
-        const vh = window.innerHeight || 768;
-        const cardFit = clampCard(cardPosNow);
+        const cardFit = cardShown();
         const cardLeft = cardFit ? cardFit.left : 0;
         const cardTop = cardFit ? cardFit.top : 0;
         /* 宠物在卡片下方时，表情气泡挂到宠物下方，免得顶到卡片 */
         const bubbleDown =
-          Boolean(dlg && cardPosNow) && prefs.y != null && cardBox.h > 0 && prefs.y + size / 2 > cardTop + cardBox.h / 2;
+          Boolean(dlg && cardFit) && prefs.y != null && cardBox.h > 0 && prefs.y + size / 2 > cardTop + cardBox.h / 2;
 
         const style = { position: 'fixed', left: 0, top: 0, width: size, height: size };
         if (prefs.x == null || prefs.y == null) {
@@ -3641,7 +3682,8 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                 fontPx: Math.max(11, Math.round(size * 0.15)),
                 refEl: dlgRef,
                 drag: cardDrag,
-                style: cardPosNow
+                moving: returning,
+                style: cardFit
                   ? {
                       position: 'fixed',
                       left: cardLeft + 'px',
@@ -5617,7 +5659,8 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
             reach: ensureReachable,
             placeCard: (pet, w, h) => placeCardNear(pet, w, h),
             loadStoredRecaps: () => loadRecaps(store.get().prefs.keep, store.get().prefs.keepCount),
-            cardAnchor: () => (cardAnchor.current ? { left: cardAnchor.current.left, top: cardAnchor.current.top } : null),
+            cardAnchor: () =>
+              cardAnchorProbe.current ? { left: cardAnchorProbe.current.left, top: cardAnchorProbe.current.top } : null,
             petSpot: (card, size, bubbleH) => placePetNearCard(card, size, bubbleH),
             askRecap: (id, title) => {
               const p = store.get().prefs;
