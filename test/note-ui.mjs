@@ -1948,9 +1948,20 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   /* 右键卡片也能开菜单 */
   document.body.dispatchEvent(new win.MouseEvent('pointerdown', { bubbles: true }));
   await flush(40);
-  document.querySelector('.jp-dlg').dispatchEvent(new win.MouseEvent('contextmenu', { bubbles: true, clientX: 400, clientY: 300 }));
+  const ctxEvt = new win.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 400, clientY: 300 });
+  document.querySelector('.jp-dlg').dispatchEvent(ctxEvt);
   await flush(80);
-  check(Boolean(document.querySelector('.jp-menu')), '31 右键摘要卡片也能打开菜单');
+  const menuEl = document.querySelector('.jp-menu');
+  check(Boolean(menuEl), '31 右键摘要卡片也能打开菜单');
+  check(
+    Boolean(menuEl) && (parseFloat(menuEl.style.left) || 0) === 400 && (parseFloat(menuEl.style.top) || 0) === 300,
+    '31 菜单出现在右键的位置，而不是宠物身上',
+    menuEl ? JSON.stringify([menuEl.style.left, menuEl.style.top]) : 'no menu',
+  );
+  /* 拖卡片时不应该选中文字：pointerdown 要 preventDefault */
+  const downEvt = new win.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 420, clientY: 320 });
+  document.querySelector('.jp-dlg').dispatchEvent(downEvt);
+  check(downEvt.defaultPrevented, '31 拖卡片时阻止选中文字');
   document.body.dispatchEvent(new win.MouseEvent('pointerdown', { bubbles: true }));
   await flush(40);
 
@@ -2048,6 +2059,44 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
     if (!(p.x + p.size <= c.left || c.left + 300 <= p.x || p.y + p.size <= c.top || c.top + 120 <= p.y)) bad += 1;
   }
   check(bad === 0, '31 漫游时宠物不会走进卡片里', 'overlap samples=' + bad);
+
+  /* 压力测试：反复折叠/展开/拖动，始终不溢出、不重叠 */
+  {
+    setPrefs({ roam: false, still: true });
+    await flush(120);
+    const el = document.querySelector('.jp-dlg');
+    const cw = 300;
+    const ch = 240;
+    Object.defineProperty(el, 'offsetHeight', { configurable: true, get: () => ch });
+    const bad = [];
+    const audit = (tag) => {
+      const c = cardRectNow();
+      const p = T.peek().prefs;
+      if (c.left < 0 || c.top < 0 || c.left + cw > 1024 || c.top + ch > 768) bad.push(tag + ' card-out ' + JSON.stringify(c));
+      if (p.x < 0 || p.y < 0 || p.x + p.size > 1024 || p.y + p.size > 768) bad.push(tag + ' pet-out ' + p.x + ',' + p.y);
+      if (!(p.x + p.size <= c.left || c.left + cw <= p.x || p.y + p.size <= c.top || c.top + ch <= p.y)) {
+        bad.push(tag + ' overlap ' + JSON.stringify([p.x, p.y, c.left, c.top]));
+      }
+    };
+    audit('start');
+    for (let i = 0; i < 24; i += 1) {
+      const kind = i % 3;
+      if (kind === 0) {
+        el.querySelector('.jp-dlg-head').dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+      } else if (kind === 1) {
+        const dx = ((i * 137) % 700) - 350;
+        const dy = ((i * 91) % 600) - 300;
+        el.dispatchEvent(new win.MouseEvent('pointerdown', { bubbles: true, clientX: 0, clientY: 0 }));
+        el.dispatchEvent(new win.MouseEvent('pointermove', { bubbles: true, clientX: dx, clientY: dy }));
+        el.dispatchEvent(new win.MouseEvent('pointerup', { bubbles: true, clientX: dx, clientY: dy }));
+      } else {
+        await dragPetTo((i * 173) % 1000, (i * 241) % 740);
+      }
+      await flush(140);
+      audit('op' + i);
+    }
+    check(bad.length === 0, '31 反复折叠/展开/拖动后仍不溢出、不重叠', bad.slice(0, 3).join(' | '));
+  }
 
   T.put({ dialog: null, seatId: null });
   setPrefs({ roam: false, still: true });

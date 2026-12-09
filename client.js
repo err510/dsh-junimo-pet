@@ -2142,6 +2142,8 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
 .jp-root ::-webkit-scrollbar-button{display:none;width:0;height:0}
 .jp-note-list,.jp-note-text,.jp-menu,.jp-picker,.jp-dlg{scrollbar-width:thin;scrollbar-color:#c9a668 #efe2c4}
 .jp-root.jp-roaming{transition:left .76s linear,top .76s linear}
+.jp-root.jp-yield{transition:left .18s ease-out,top .18s ease-out}
+.jp-root.jp-yield .jp-dlg{transition:left .18s ease-out,top .18s ease-out}
 .jp-dlg.jp-dlg-moving{transition:left .76s linear,top .76s linear}
 .jp-body{position:relative;display:block;line-height:0}
 .jp-star{position:absolute;left:50%;bottom:calc(100% - 7px);transform:translateX(-50%);pointer-events:none;filter:drop-shadow(1px 1px 0 rgba(24,34,14,.22));animation:jp-star-in .18s steps(2,end)}
@@ -2288,7 +2290,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
 .jp-dlg-grip-s{left:14px;right:14px;bottom:0;width:auto;height:8px;cursor:ns-resize}
 .jp-dlg-grip-w{top:14px;bottom:14px;left:0;width:8px;height:auto;cursor:ew-resize}
 .jp-dlg-grip-e{top:14px;bottom:14px;right:0;width:8px;height:auto;cursor:ew-resize}
-.jp-dlg-head{flex:0 0 auto;display:flex;align-items:center;gap:6px;margin-bottom:2px}
+.jp-dlg-head{-webkit-user-select:none;user-select:none;flex:0 0 auto;display:flex;align-items:center;gap:6px;margin-bottom:2px}
 .jp-dlg-acts{flex:0 0 auto;display:flex;align-items:center;gap:2px;height:16px;margin-left:auto;position:relative;right:-8px}
 .jp-dlg-head > .jp-dlg-title ~ .jp-dlg-acts{top:-6px}
 .jp-pager{flex:0 0 auto;display:flex;align-items:center;height:16px;user-select:none}
@@ -2918,6 +2920,14 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
         const [dragging, setDragging] = React.useState(false);
         const [cardBox, setCardBox] = React.useState({ w: 0, h: 0 });
         const [returning, setReturning] = React.useState(false);
+        /* 被布局裁决挪开时给一小段过渡，别硬跳 */
+        const [yielding, setYielding] = React.useState(false);
+        const yieldTimer = React.useRef(0);
+        const yieldFlash = () => {
+          setYielding(true);
+          window.clearTimeout(yieldTimer.current);
+          yieldTimer.current = window.setTimeout(() => setYielding(false), 240);
+        };
 
         React.useEffect(() => {
           const spec = ANIM_SETS[sprite.name] || ANIM_SETS.hop;
@@ -3195,6 +3205,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
 
         const onContextMenu = (event) => {
           event.preventDefault();
+          menuAnchor.current = { x: event.clientX || 0, y: event.clientY || 0 };
           setMenuOpen((open) => !open);
         };
 
@@ -3210,6 +3221,8 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
         const pickerRef = React.useRef(null);
         const dlgRef = React.useRef(null);
         const [menuPos, setMenuPos] = React.useState(null);
+        /* 菜单弹在右键的位置，不是宠物身上 */
+        const menuAnchor = React.useRef(null);
         const [pickerPos, setPickerPos] = React.useState(null);
         const [noteOpen, setNoteOpen] = React.useState(false);
 
@@ -3430,7 +3443,12 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           if (!root || !menu || typeof root.getBoundingClientRect !== 'function') return;
           if (typeof menu.getBoundingClientRect !== 'function') return;
           const box = menu.getBoundingClientRect();
-          setMenuPos(placeNear(root.getBoundingClientRect(), box.width || 190, box.height || 300, ['up', 'down', 'right', 'left']));
+          const pt = menuAnchor.current;
+          setMenuPos(
+            pt
+              ? placeAt(pt, box.width || 190, box.height || 300)
+              : placeNear(root.getBoundingClientRect(), box.width || 190, box.height || 300, ['up', 'down', 'right', 'left']),
+          );
           /* 打开模型列表后菜单会变长：尺寸一变就重新贴边，不然会溢出屏幕 */
           if (typeof ResizeObserver !== 'function') return;
           const ro = new ResizeObserver(() => {
@@ -3439,7 +3457,12 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
             if (!r2 || !m2 || typeof m2.getBoundingClientRect !== 'function') return;
             const b2 = m2.getBoundingClientRect();
             if (!b2.width || !b2.height) return;
-            setMenuPos(placeNear(r2.getBoundingClientRect(), b2.width, b2.height, ['up', 'down', 'right', 'left']));
+            const pt2 = menuAnchor.current;
+            setMenuPos(
+              pt2
+                ? placeAt(pt2, b2.width, b2.height)
+                : placeNear(r2.getBoundingClientRect(), b2.width, b2.height, ['up', 'down', 'right', 'left']),
+            );
           });
           ro.observe(menu);
           return () => ro.disconnect();
@@ -3553,24 +3576,56 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           );
         }, [dlg, dlgKey, size, dlgOpen, tick, prefs.x, prefs.y, prefs.roam, cardSize.w, cardSize.h]);
 
-        /* 卡片尺寸变了（折叠↔展开、拖边改宽高）之后：先夹回视口，再别压住宠物 */
-        React.useEffect(() => {
-          if (!cardPos || !dlg || !cardPos.key) return;
+        /* 布局裁决：只在这里保证「不溢出屏幕、不互相遮挡」。
+           每次渲染后检查，违反就修一处然后重新渲染，最多两轮就收敛。
+           折叠、展开、拖边、拖拽、窗口缩放都走同一条路径。 */
+        React.useLayoutEffect(() => {
+          if (dragging || cardDragRef.current) return;
+          const vw = window.innerWidth || 1024;
+          const vh = window.innerHeight || 768;
           const now = store.get().prefs;
           const w = cardBox.w || 300;
           const h = cardBox.h || 120;
-          const vw = window.innerWidth || 1024;
-          const vh = window.innerHeight || 768;
-          const left = clampIn(cardPos.left, 0, Math.max(0, vw - w));
-          const top = clampIn(cardPos.top, 0, Math.max(0, vh - h));
-          if (left !== cardPos.left || top !== cardPos.top) setCardPos({ key: dlgKey, left, top });
-          if (now.roam || now.x == null || now.y == null) return;
-          const card = { left, top, width: w, height: h, right: left + w, bottom: top + h };
-          const pet = boxOf(now.x, now.y, now.size);
-          if (!overlaps(pet, card)) return;
-          const moved = pushOut(pet, card, ['down', 'up', 'left', 'right']);
-          if (moved) patchPrefs({ x: moved.left, y: moved.top }, false);
-        }, [cardBox.w, cardBox.h, dlgKey, dlgOpen]);
+          const raw = cardPos && cardPos.key === dlgKey ? cardPos : dlgPos;
+          /* 1) 卡片溢出 → 按当前尺寸夹回视口 */
+          if (raw) {
+            const left = clampIn(raw.left, 0, Math.max(0, vw - w));
+            const top = clampIn(raw.top, 0, Math.max(0, vh - h));
+            if (left !== raw.left || top !== raw.top) {
+              yieldFlash();
+              setCardPos({ key: dlgKey, left, top });
+              return;
+            }
+          }
+          /* 2) 宠物溢出 → 夹回视口 */
+          if (now.x != null && now.y != null) {
+            const px = clampIn(now.x, 0, Math.max(0, vw - now.size));
+            const py = clampIn(now.y, 0, Math.max(0, vh - now.size));
+            if (px !== now.x || py !== now.y) {
+              yieldFlash();
+              patchPrefs({ x: px, y: py }, false);
+              return;
+            }
+          }
+          /* 3) 互相遮挡 → 宠物优先让到卡片上/下方 */
+          if (raw && now.x != null && now.y != null) {
+            const card = { left: raw.left, top: raw.top, width: w, height: h, right: raw.left + w, bottom: raw.top + h };
+            const pet = boxOf(now.x, now.y, now.size);
+            if (overlaps(pet, card)) {
+              const moved = pushOut(pet, card, ['down', 'up', 'left', 'right']);
+              if (moved && (moved.left !== now.x || moved.top !== now.y)) {
+                yieldFlash();
+                patchPrefs({ x: moved.left, y: moved.top }, false);
+                return;
+              }
+              /* 宠物实在没地方去，就把卡片挪到另一边 */
+              const alt = placeCardNear(petRect(), w, h);
+              if (alt && (alt.left !== raw.left || alt.top !== raw.top)) {
+                setCardPos({ key: dlgKey, left: alt.left, top: alt.top });
+              }
+            }
+          }
+        });
 
         /* 卡片可以被拖走：漫游时卡片不跟宠物，被挡住了就自己挪开 */
         const cardDragRef = React.useRef(null);
@@ -3597,6 +3652,19 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
         const boxOf = (x, y, size) => ({ left: x, top: y, width: size, height: size, right: x + size, bottom: y + size });
         const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
         const clampIn = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
+        /* 把宽高为 w×h 的浮层放在指针处，放不下就朝反方向展开 */
+        const placeAt = (pt, w, h) => {
+          const vw = window.innerWidth || 1024;
+          const vh = window.innerHeight || 768;
+          let left = pt.x;
+          let top = pt.y;
+          if (left + w > vw) left = pt.x - w;
+          if (top + h > vh) top = pt.y - h;
+          return {
+            left: Math.round(clampIn(left, 0, Math.max(0, vw - w))),
+            top: Math.round(clampIn(top, 0, Math.max(0, vh - h))),
+          };
+        };
         /* 被挡住的那个往旁边让：按给定优先级挑方向，位移最小、又还在屏幕里 */
         const pushOut = (box, other, order) => {
           const vw = window.innerWidth || 1024;
@@ -3633,6 +3701,8 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
             if (event.button != null && event.button !== 0) return;
             const base = cardShown();
             if (!base) return;
+            /* 阻止浏览器把拖动当成选中文字 */
+            if (typeof event.preventDefault === 'function') event.preventDefault();
             cardDragRef.current = {
               id: event.pointerId,
               x: event.clientX,
@@ -3754,7 +3824,10 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
         return h(
           'div',
           {
-            className: 'jp-root' + ((prefs.roam && !prefs.still && !dragging) || returning ? ' jp-roaming' : ''),
+            className:
+              'jp-root' +
+              ((prefs.roam && !prefs.still && !dragging) || returning ? ' jp-roaming' : '') +
+              (yielding ? ' jp-yield' : ''),
             style,
             ref: rootRef,
             'data-junimo-pet': 'root',
