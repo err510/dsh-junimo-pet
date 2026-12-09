@@ -1909,13 +1909,19 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
     petEl.dispatchEvent(new win.MouseEvent('pointerup', { bubbles: true, clientX: x, clientY: y }));
     await flush(120);
   };
-  const c1 = cardRectNow();
-  await dragPetTo(c1.left + 60, c1.top + 20);
+  const p0 = T.peek().prefs;
+  const c0 = cardRectNow();
+  const wantX = c0.left + 60;
+  const wantY = c0.top + 20;
+  await dragPetTo(wantX, wantY);
   const p1 = T.peek().prefs;
-  const c1b = cardRectNow();
-  const hit1 = !(p1.x + p1.size <= c1b.left || c1b.left + 300 <= p1.x || p1.y + p1.size <= c1b.top || c1b.top + 120 <= p1.y);
-  check(p1.x === c1.left + 60 && p1.y === c1.top + 20, '31 拖宠物时宠物到自己想去的位置（可以贴边）', JSON.stringify([p1.x, p1.y, c1.left, c1.top]));
-  check(!hit1, '31 拖宠物压到卡片时卡片让开', JSON.stringify([p1.x, p1.y, c1b.left, c1b.top]));
+  const c1 = cardRectNow();
+  const dx1 = p1.x - p0.x;
+  const dy1 = p1.y - p0.y;
+  const hit1 = !(p1.x + p1.size <= c1.left || c1.left + 300 <= p1.x || p1.y + p1.size <= c1.top || c1.top + 120 <= p1.y);
+  check(p1.x === wantX && p1.y === wantY, '31 拖宠物时宠物到自己想去的位置（可以贴边）', JSON.stringify([p1.x, p1.y, wantX, wantY]));
+  check(c1.left === c0.left + dx1 && c1.top === c0.top + dy1, '31 拖宠物时卡片跟着一起动（同一位移）', JSON.stringify([c0.left, c1.left, dx1, c0.top, c1.top, dy1]));
+  check(!hit1, '31 拖宠物时卡片和宠物不重叠', JSON.stringify([p1.x, p1.y, c1.left, c1.top]));
 
   /* 拖卡片撞上宠物：卡片优先，宠物让开 */
   const p2before = T.peek().prefs;
@@ -1932,9 +1938,12 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   await flush(120);
   const c2 = cardRectNow();
   const p2 = T.peek().prefs;
+  const dx2 = c2.left - cardStart.left;
+  const dy2 = c2.top - cardStart.top;
   const hit2 = !(p2.x + p2.size <= c2.left || c2.left + 300 <= p2.x || p2.y + p2.size <= c2.top || c2.top + 120 <= p2.y);
-  check(c2.left === p2before.x + 40 && c2.top === p2before.y + 20, '31 拖卡片时卡片到自己想去的位置', JSON.stringify([c2.left, c2.top, p2before.x, p2before.y]));
-  check(!hit2, '31 拖卡片压到宠物时宠物让开', JSON.stringify([p2.x, p2.y, c2.left, c2.top]));
+  check(c2.left === wantLeft && c2.top === wantTop, '31 拖卡片时卡片到自己想去的位置', JSON.stringify([c2.left, c2.top, wantLeft, wantTop]));
+  check(p2.x === p2before.x + dx2 && p2.y === p2before.y + dy2, '31 拖卡片时宠物跟着一起动（同一位移）', JSON.stringify([p2before.x, p2.x, dx2, p2before.y, p2.y, dy2]));
+  check(!hit2, '31 拖卡片时宠物和卡片不重叠', JSON.stringify([p2.x, p2.y, c2.left, c2.top]));
 
   /* 右键卡片也能开菜单 */
   document.body.dispatchEvent(new win.MouseEvent('pointerdown', { bubbles: true }));

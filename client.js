@@ -3128,18 +3128,37 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           const cur = store.get().prefs;
           const vw = window.innerWidth || 1024;
           const vh = window.innerHeight || 768;
-          let nx = clampIn(event.clientX - info.dx, 0, Math.max(0, vw - cur.size));
-          let ny = clampIn(event.clientY - info.dy, 0, Math.max(0, vh - cur.size));
+          const nx = clampIn(event.clientX - info.dx, 0, Math.max(0, vw - cur.size));
+          const ny = clampIn(event.clientY - info.dy, 0, Math.max(0, vh - cur.size));
           if (!cur.roam) {
-            /* 拖的是宠物：宠物优先，卡片让开 */
-            const card = cardBoxNow();
-            if (card && overlaps(boxOf(nx, ny, cur.size), card)) {
-              const moved = pushOut(card, boxOf(nx, ny, cur.size));
-              if (moved) setCardPos({ key: dlgKey, left: moved.left, top: moved.top });
-              else {
-                nx = cur.x;
-                ny = cur.y;
+            /* 漫游关着：拖宠物，卡片按同样的位移跟着走（被拖的贴边优先） */
+            const card = cardShown();
+            if (card) {
+              const dx = cur.x == null ? 0 : nx - cur.x;
+              const dy = cur.y == null ? 0 : ny - cur.y;
+              const cw = cardBox.w || 300;
+              const ch = cardBox.h || 120;
+              const nextCard = {
+                left: clampIn(card.left + dx, 0, Math.max(0, vw - cw)),
+                top: clampIn(card.top + dy, 0, Math.max(0, vh - ch)),
+              };
+              const petBox = boxOf(nx, ny, cur.size);
+              const cardNext = {
+                left: nextCard.left,
+                top: nextCard.top,
+                width: cw,
+                height: ch,
+                right: nextCard.left + cw,
+                bottom: nextCard.top + ch,
+              };
+              if (overlaps(petBox, cardNext)) {
+                const moved = pushOut(cardNext, petBox);
+                if (moved) {
+                  nextCard.left = moved.left;
+                  nextCard.top = moved.top;
+                }
               }
+              setCardPos({ key: dlgKey, left: Math.round(nextCard.left), top: Math.round(nextCard.top) });
             }
           }
           /* dragging is a hot path: update state only, write to disk on release */
@@ -3615,8 +3634,13 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
             const nowPrefs = store.get().prefs;
             const nextCard = { left: Math.round(left), top: Math.round(top) };
             if (!nowPrefs.roam && nowPrefs.x != null && nowPrefs.y != null) {
-              /* 拖的是卡片：卡片优先，宠物让开 */
-              const pet = boxOf(nowPrefs.x, nowPrefs.y, nowPrefs.size);
+              /* 漫游关着：拖卡片，宠物按同样的位移跟着走（被拖的贴边优先） */
+              const dx = nextCard.left - (info.last ? info.last.left : info.left);
+              const dy = nextCard.top - (info.last ? info.last.top : info.top);
+              const vw2 = window.innerWidth || 1024;
+              const vh2 = window.innerHeight || 768;
+              let px = clampIn(nowPrefs.x + dx, 0, Math.max(0, vw2 - nowPrefs.size));
+              let py = clampIn(nowPrefs.y + dy, 0, Math.max(0, vh2 - nowPrefs.size));
               const card = {
                 left: nextCard.left,
                 top: nextCard.top,
@@ -3625,13 +3649,16 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                 right: nextCard.left + w,
                 bottom: nextCard.top + h,
               };
-              if (overlaps(pet, card)) {
-                const moved = pushOut(pet, card);
-                /* 让不开就别把卡片推到宠物身上 */
-                if (!moved) return;
-                patchPrefs({ x: moved.left, y: moved.top }, false);
+              if (overlaps(boxOf(px, py, nowPrefs.size), card)) {
+                const moved = pushOut(boxOf(px, py, nowPrefs.size), card);
+                if (moved) {
+                  px = moved.left;
+                  py = moved.top;
+                }
               }
+              patchPrefs({ x: px, y: py }, false);
             }
+            info.last = nextCard;
             setCardPos({ key: dlgKey, left: nextCard.left, top: nextCard.top });
           },
           onPointerUp: (event) => {
