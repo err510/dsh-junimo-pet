@@ -1579,6 +1579,25 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
     /* Where to pin a floating box next to the pet. Candidates are tried in
        order and the first one that fits the viewport completely wins; if none
        fits, the first candidate is clamped so it stays on screen. */
+    /* 摘要卡片专用：只在宠物上/下放，横向裁进屏幕。
+       以前用 placeNear 的「整块放得下才用」规则：卡片宽 300 而宠物在右边，
+       居中摆会超出右边 8px 内缩线 → 四个方向全判失败 → 掉进兜底分支，
+       看起来就是「明明还有空隙却突然换位置」。 */
+    function placeCardNear(pet, width, height, gap) {
+      const vw = window.innerWidth || 1024;
+      const vh = window.innerHeight || 768;
+      const g = gap == null ? 8 : gap;
+      const clampX = (left) => Math.min(Math.max(0, left), Math.max(0, vw - width));
+      const cx = pet.left + pet.width / 2 - width / 2;
+      const below = pet.bottom + g;
+      const above = pet.top - g - height;
+      if (below + height <= vh) return { left: clampX(cx), top: below, side: 'down' };
+      if (above >= 0) return { left: clampX(cx), top: above, side: 'up' };
+      /* 上下都放不下（屏幕比卡片还矮）：挑空间大的一侧，贴边 */
+      if (pet.bottom > vh - pet.top) return { left: clampX(cx), top: Math.max(0, vh - height), side: 'down' };
+      return { left: clampX(cx), top: 0, side: 'up' };
+    }
+
     function placeNear(rect, width, height, order, gap) {
       const vw = window.innerWidth || 1024;
       const vh = window.innerHeight || 768;
@@ -2487,7 +2506,8 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           if (typeof card.getBoundingClientRect !== 'function') return;
           const box = card.getBoundingClientRect();
           if (!box.width || !box.height) return;
-          const pos = placeNear(root.getBoundingClientRect(), box.width, box.height, ['down', 'up', 'right', 'left']);
+          /* 卡片只在宠物上/下，横向贴边裁切 */
+          const pos = placeCardNear(root.getBoundingClientRect(), box.width, box.height);
           setDlgPos(pos);
         }, [dlg, dlgKey, size, dlgOpen, tick, prefs.x, prefs.y, cardSize.w, cardSize.h]);
 
@@ -4472,6 +4492,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
               store.set({ recaps: pushRecap(now.recaps, String(id), entry, now.prefs.keep, now.prefs.keepCount) });
             },
             reach: ensureReachable,
+            placeCard: (pet, w, h) => placeCardNear(pet, w, h),
             loadStoredRecaps: () => loadRecaps(store.get().prefs.keep, store.get().prefs.keepCount),
             askRecap: (id, title) => {
               const p = store.get().prefs;

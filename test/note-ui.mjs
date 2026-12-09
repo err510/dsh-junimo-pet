@@ -1747,6 +1747,33 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   const wCard = document.querySelector('.jp-dlg');
   check(Boolean(wCard) && /W 的摘要/.test(wCard.textContent || ''), '28b session-xxx 与 xxx 视为同一个会话', wCard ? wCard.textContent.slice(0, 20) : 'none');
 
+  /* 30 卡片摆放：只上下走，横向贴边，不再「还有空隙就换位置」 */
+  {
+    const vw = win.innerWidth;
+    const vh = win.innerHeight;
+    const petAt = (right, bottom) => ({
+      left: vw - right - 96,
+      top: vh - bottom - 96,
+      width: 96,
+      height: 96,
+      right: vw - right,
+      bottom: vh - bottom,
+    });
+    const place = win.__junimoTestHooks.placeCard;
+    const corner = place(petAt(26, 30), 300, 200);
+    check(corner.side === 'up' || corner.side === 'down', '30 卡片只放上下，不会跳到左右两侧', corner.side);
+    check(corner.left + 300 === vw, '30 贴右边时横向贴边（留 0px，不再内缩 8px）', JSON.stringify(corner));
+    const mid = place(petAt(400, 300), 300, 120);
+    check(mid.side === 'down' && mid.top === petAt(400, 300).bottom + 8, '30 放得下就在下方，位置稳定', JSON.stringify(mid));
+    const gap = 200; /* 离底边还有 200px，但卡片要 220px 高：真的放不下才换 */
+    const tight = place(petAt(400, gap), 300, 220);
+    check(tight.side === 'up', '30 下方真的放不下才换到上方', JSON.stringify(tight));
+    const loose = place(petAt(400, gap), 300, 180);
+    check(loose.side === 'down', '30 下方还放得下就留在下方（不会因为余量小就跳）', JSON.stringify(loose));
+    const leftEdge = place(petAt(0, 300), 300, 120);
+    check(leftEdge.left >= 0 && leftEdge.left + 300 <= vw, '30 贴左边时也不越界', JSON.stringify(leftEdge));
+  }
+
   /* 29 状态块里的动作按钮：结构上属于状态块，不是菜单里另起一行 */
   setPrefs({ talk: true });
   T.put({ traceAskAt: Date.now(), recapError: null });
