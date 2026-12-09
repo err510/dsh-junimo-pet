@@ -283,12 +283,14 @@ try {
 const copyBtns = [...document.querySelectorAll('.jp-note-copy')];
 check(copyBtns.length === 2, '待办和记事各有一个复制按钮', String(copyBtns.length));
 if (copyBtns[0]) await click(copyBtns[0]);
-check(/☑|☐/.test(clip), '复制的是待办清单', JSON.stringify(clip));
+check(/- \[[ x]\] /.test(clip), '复制的是待办清单（Markdown 任务列表 - [ ] / - [x]）', JSON.stringify(clip));
+check(!clip.includes('☑') && !clip.includes('☐'), '不再用 ☑/☐ 这种非 Markdown 符号', JSON.stringify(clip));
 check(/今天|月/.test(clip), '复制的待办带具体时间', JSON.stringify(clip));
 check(!clip.includes('后') && !clip.includes('已过期'), '复制的待办不含倒计时', JSON.stringify(clip));
 clip = '';
 if (copyBtns[1]) await click(copyBtns[1]);
 check(clip.includes('睡得很好'), '复制的是记事', JSON.stringify(clip));
+check(/^- /m.test(clip), '记事复制成 Markdown 无序列表', JSON.stringify(clip));
 
 const readLayout = () => (JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').layout) || {};
 const pointer = async (target, type, x, y) => {
@@ -1305,7 +1307,11 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
 
   await click(document.querySelector('.jp-dlg-copy'));
   await flush(150);
-  check(copiedText === '测试全过了\n· P1\n· P2', '复制的是摘要内容（一句话 + 要点）', JSON.stringify(copiedText));
+  check(
+    copiedText === '**会话 A**\n\n测试全过了\n\n- P1\n- P2',
+    '复制的是 Markdown（加粗会话名 + 摘要 + - 列表）',
+    JSON.stringify(copiedText),
+  );
   check(!document.querySelector('.jp-dlg ul'), '点复制不会展开');
   check(Boolean(document.querySelector('.jp-dlg-copy-done')), '复制后给「已复制」反馈');
 

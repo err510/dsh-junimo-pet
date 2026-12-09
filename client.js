@@ -1720,12 +1720,12 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                   type: 'button',
                   className: 'jp-dlg-copy' + (copied ? ' jp-dlg-copy-done' : ''),
                   'data-jp-copy': '',
-                  'aria-label': copied ? '已复制' : '复制摘要',
-                  title: copied ? '已复制' : '复制摘要',
+                  'aria-label': copied ? '已复制' : '复制为 Markdown',
+                  title: copied ? '已复制' : '复制为 Markdown',
                   onPointerDown: (e) => e.stopPropagation(),
                   onClick: (e) => {
                     e.stopPropagation();
-                    copyText(recapText(line, items)).then((ok) => {
+                    copyText(recapText(line, items, title)).then((ok) => {
                       if (!ok) return;
                       setCopied(true);
                       window.setTimeout(() => setCopied(false), 1200);
@@ -3144,13 +3144,19 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
     }
 
     /* 卡片上的「复制」只复制摘要本身：一句话 + 要点，一行一条 */
-    function recapText(line, items) {
+    function recapText(line, items, title) {
+      /* 复制成 Markdown：会话名加粗当标题，要点用 - 列表，粘到聊天框/笔记里直接能渲染 */
       const head = String(line == null ? '' : line).trim();
+      const name = String(title == null ? '' : title).trim();
       const bullets = (Array.isArray(items) ? items : [])
         .map((p) => String(p == null ? '' : p).trim())
         .filter(Boolean)
-        .map((p) => '· ' + p);
-      return [head].concat(bullets).filter(Boolean).join('\n');
+        .map((p) => '- ' + p);
+      const out = [];
+      if (name) out.push('**' + name + '**', '');
+      if (head) out.push(head, '');
+      out.push(...bullets);
+      return out.join('\n').trim();
     }
 
     /* <input type="datetime-local"> 只认本地时间，不带时区 */
@@ -3620,13 +3626,31 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         window.setTimeout(() => setCopied(''), 1200);
       };
 
+      /* Markdown 任务列表：- [x] 已完成 / - [ ] 未完成 */
       const todosText = () =>
         sortTodos(note.todos)
-          .map((item) => (item.done ? '☑ ' : '☐ ') + item.text + (item.due ? ' · ' + dueText(item.due) : ''))
+          .map(
+            (item) =>
+              '- ' +
+              (item.done ? '[x] ' : '[ ] ') +
+              item.text +
+              (item.due ? ' · ' + dueText(item.due, item.allDay) : ''),
+          )
           .join('\n');
 
-      const copyTodos = () => copyText(todosText()).then((ok) => ok && flash('todos'));
-      const copyNotes = () => copyText(note.notes.join('\n')).then((ok) => ok && flash('notes'));
+      /* 空列表就别动剪贴板了：不然会把人原本复制的东西清掉 */
+      const copyTodos = () => {
+        const text = todosText();
+        return text ? copyText(text).then((ok) => ok && flash('todos')) : Promise.resolve(false);
+      };
+      const copyNotes = () => {
+        const text = note.notes
+          .map((t) => String(t == null ? '' : t).trim())
+          .filter(Boolean)
+          .map((t) => '- ' + t)
+          .join('\n');
+        return text ? copyText(text).then((ok) => ok && flash('notes')) : Promise.resolve(false);
+      };
 
       const startEdit = (kind, id) => {
         if (kind === 'todo') {
@@ -3909,7 +3933,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
                 ),
                 h(
                   'button',
-                  { type: 'button', className: 'jp-note-copy', onClick: copyTodos, title: '复制待办（不含倒计时）' },
+                  { type: 'button', className: 'jp-note-copy', onClick: copyTodos, title: '复制待办为 Markdown（不含倒计时）' },
                   copied === 'todos' ? '已复制' : '复制',
                 ),
               ),
@@ -3994,7 +4018,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
                 ),
                 h(
                   'button',
-                  { type: 'button', className: 'jp-note-copy', onClick: copyNotes },
+                  { type: 'button', className: 'jp-note-copy', onClick: copyNotes, title: '复制记事为 Markdown' },
                   copied === 'notes' ? '已复制' : '复制',
                 ),
               ),
