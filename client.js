@@ -3152,7 +3152,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                 bottom: nextCard.top + ch,
               };
               if (overlaps(petBox, cardNext)) {
-                const moved = pushOut(cardNext, petBox);
+                const moved = pushOut(cardNext, petBox, ['down', 'up', 'right', 'left']);
                 if (moved) {
                   nextCard.left = moved.left;
                   nextCard.top = moved.top;
@@ -3578,24 +3578,33 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
         const boxOf = (x, y, size) => ({ left: x, top: y, width: size, height: size, right: x + size, bottom: y + size });
         const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
         const clampIn = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
-        /* 被挡住的那个往旁边让：四个方向里挑位移最小、又还在屏幕里的 */
-        const pushOut = (box, other) => {
+        /* 被挡住的那个往旁边让：按给定优先级挑方向，位移最小、又还在屏幕里 */
+        const pushOut = (box, other, order) => {
           const vw = window.innerWidth || 1024;
           const vh = window.innerHeight || 768;
           const gap = 6;
-          const cands = [
-            { left: other.left - gap - box.width, top: box.top },
-            { left: other.right + gap, top: box.top },
-            { left: box.left, top: other.top - gap - box.height },
-            { left: box.left, top: other.bottom + gap },
-          ];
-          let best = null;
-          for (const c of cands) {
-            if (c.left < 0 || c.top < 0 || c.left + box.width > vw || c.top + box.height > vh) continue;
-            const d = Math.abs(c.left - box.left) + Math.abs(c.top - box.top);
-            if (!best || d < best.d) best = { left: c.left, top: c.top, d };
-          }
-          return best ? { left: Math.round(best.left), top: Math.round(best.top) } : null;
+          const all = {
+            up: { left: box.left, top: other.top - gap - box.height },
+            down: { left: box.left, top: other.bottom + gap },
+            left: { left: other.left - gap - box.width, top: box.top },
+            right: { left: other.right + gap, top: box.top },
+          };
+          const tryDirs = (dirs) => {
+            let best = null;
+            for (const dir of dirs) {
+              const c = all[dir];
+              if (!c) continue;
+              if (c.left < 0 || c.top < 0 || c.left + box.width > vw || c.top + box.height > vh) continue;
+              const d = Math.abs(c.left - box.left) + Math.abs(c.top - box.top);
+              if (!best || d < best.d) best = { left: c.left, top: c.top, d };
+            }
+            return best;
+          };
+          const prefer = order && order.length ? order : ['up', 'down', 'left', 'right'];
+          const first =
+            tryDirs(prefer.filter((d) => d === 'up' || d === 'down')) ||
+            tryDirs(prefer.filter((d) => d === 'left' || d === 'right'));
+          return first ? { left: Math.round(first.left), top: Math.round(first.top) } : null;
         };
 
         const cardDrag = {
@@ -3650,7 +3659,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                 bottom: nextCard.top + h,
               };
               if (overlaps(boxOf(px, py, nowPrefs.size), card)) {
-                const moved = pushOut(boxOf(px, py, nowPrefs.size), card);
+                const moved = pushOut(boxOf(px, py, nowPrefs.size), card, ['up', 'down', 'left', 'right']);
                 if (moved) {
                   px = moved.left;
                   py = moved.top;
@@ -3682,9 +3691,32 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           : null;
         const cardLeft = cardFit ? cardFit.left : 0;
         const cardTop = cardFit ? cardFit.top : 0;
-        /* 宠物在卡片下方时，表情气泡挂到宠物下方，免得顶到卡片 */
-        const bubbleDown =
-          Boolean(dlg && cardFit) && prefs.y != null && cardBox.h > 0 && prefs.y + size / 2 > cardTop + cardBox.h / 2;
+        /* 表情气泡：放不下就翻面，绝不溢出屏幕、绝不压卡片 */
+        const bubbleW = Math.max(48, Math.round(size * 0.79));
+        const bubbleDown = (() => {
+          if (prefs.y == null) return false;
+          const vh2 = window.innerHeight || 768;
+          const at = (top) => ({
+            left: (prefs.x || 0) + size / 2 - bubbleW / 2,
+            top,
+            width: bubbleW,
+            height: bubbleW,
+            right: (prefs.x || 0) + size / 2 + bubbleW / 2,
+            bottom: top + bubbleW,
+          });
+          const up = at(prefs.y - bubbleW - 3);
+          const down = at(prefs.y + size + 3);
+          const cw = cardBox.w || 300;
+          const ch = cardBox.h || 120;
+          const cardRect = cardFit
+            ? { left: cardFit.left, top: cardFit.top, width: cw, height: ch, right: cardFit.left + cw, bottom: cardFit.top + ch }
+            : null;
+          const okUp = up.top >= 0 && !(cardRect && overlaps(up, cardRect));
+          const okDown = down.top + bubbleW <= vh2 && !(cardRect && overlaps(down, cardRect));
+          if (okUp) return false;
+          if (okDown) return true;
+          return up.top < 0;
+        })();
 
         const style = { position: 'fixed', left: 0, top: 0, width: size, height: size };
         if (prefs.x == null || prefs.y == null) {

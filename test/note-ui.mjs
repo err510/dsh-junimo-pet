@@ -1954,6 +1954,54 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   document.body.dispatchEvent(new win.MouseEvent('pointerdown', { bubbles: true }));
   await flush(40);
 
+  /* 拖卡片压住宠物时，宠物优先往卡片上/下方让 */
+  const pv0 = T.peek().prefs;
+  const cv0 = cardRectNow();
+  {
+    const dlgEl2 = document.querySelector('.jp-dlg');
+    /* 把卡片挪到宠物正上方压住它：横向覆盖宠物的 x 区间 */
+    const targetLeft = pv0.x - 100;
+    const targetTop = pv0.y - 40;
+    const mx = targetLeft - cv0.left;
+    const my = targetTop - cv0.top;
+    dlgEl2.dispatchEvent(new win.MouseEvent('pointerdown', { bubbles: true, clientX: 0, clientY: 0 }));
+    dlgEl2.dispatchEvent(new win.MouseEvent('pointermove', { bubbles: true, clientX: mx, clientY: my }));
+    dlgEl2.dispatchEvent(new win.MouseEvent('pointerup', { bubbles: true, clientX: mx, clientY: my }));
+    await flush(120);
+  }
+  const pv = T.peek().prefs;
+  const cv = cardRectNow();
+  const xOverlap = pv.x < cv.left + 300 && cv.left < pv.x + pv.size;
+  const yClear = pv.y + pv.size <= cv.top || cv.top + 120 <= pv.y;
+  check(xOverlap && yClear, '31 拖卡片压住宠物时，宠物让到卡片上/下方（不是左右）', JSON.stringify([pv.x, pv.y, cv.left, cv.top]));
+
+  /* 拖到天边也不溢出屏幕 */
+  await dragPetTo(9999, 9999);
+  const pe = T.peek().prefs;
+  const ce = cardRectNow();
+  check(
+    pe.x >= 0 && pe.y >= 0 && pe.x + pe.size <= 1024 && pe.y + pe.size <= 768,
+    '31 把宠物拖到天边也不溢出屏幕',
+    JSON.stringify([pe.x, pe.y, pe.size]),
+  );
+  check(
+    ce.left >= 0 && ce.top >= 0 && ce.left + 300 <= 1024 && ce.top + 120 <= 768,
+    '31 跟着走的卡片也不溢出屏幕',
+    JSON.stringify([ce.left, ce.top]),
+  );
+
+  /* 宠物贴上边时气泡翻到下方，不溢出屏幕 */
+  setPrefs({ x: 240, y: 0 });
+  T.put({ emote: { id: 'note', at: Date.now() } });
+  await flush(80);
+  const bubbleEl = document.querySelector('.jp-bubble-svg');
+  check(
+    Boolean(bubbleEl) && String(bubbleEl.getAttribute('class') || '').includes('jp-bubble-down'),
+    '31 宠物贴屏幕上边时气泡翻到下方',
+    bubbleEl ? String(bubbleEl.getAttribute('class')) : 'no bubble',
+  );
+  T.put({ emote: null });
+
   /* 漫游时宠物不会走进卡片里 */
   T.put({ dialog: null, seatId: null, dismissedAt: Date.now() });
   await flush(60);
