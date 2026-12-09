@@ -2141,6 +2141,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
 .jp-root ::-webkit-scrollbar-corner{background:#efe2c4}
 .jp-root ::-webkit-scrollbar-button{display:none;width:0;height:0}
 .jp-note-list,.jp-note-text,.jp-menu,.jp-picker,.jp-dlg{scrollbar-width:thin;scrollbar-color:#c9a668 #efe2c4}
+.jp-root.jp-roaming{transition:left .76s linear,top .76s linear}
 .jp-body{position:relative;display:block;line-height:0}
 .jp-star{position:absolute;left:50%;bottom:calc(100% - 7px);transform:translateX(-50%);pointer-events:none;filter:drop-shadow(1px 1px 0 rgba(24,34,14,.22));animation:jp-star-in .18s steps(2,end)}
 @keyframes jp-star-in{0%{opacity:0;transform:translateX(-50%) scale(.6)}100%{opacity:1;transform:translateX(-50%) scale(1)}}
@@ -2275,7 +2276,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
 .jp-picker-active{background:#d9e8b8}
 .jp-picker-note{padding:4px 6px;color:#7a6a4a}
 .jp-menu .jp-menu-label{padding:6px 7px 1px;color:#5c7040;font-weight:500}
-.jp-dlg{position:fixed;z-index:6;width:max-content;max-width:260px;padding:7px 11px 8px;background:#fdf3d8;border:2px solid #7a4a21;box-shadow:inset 0 0 0 2px #e8c98f,3px 3px 0 rgba(24,34,14,.25);color:#3a2418;font-family:'JunimoPixel',ui-monospace,SFMono-Regular,Menlo,"PingFang SC",monospace;font-weight:400;line-height:1.5;text-align:left;pointer-events:auto;cursor:pointer;-webkit-font-smoothing:none;animation:jp-fade .16s steps(2,end)}
+.jp-dlg{position:fixed;z-index:6;width:max-content;max-width:260px;padding:7px 11px 8px;background:#fdf3d8;border:2px solid #7a4a21;box-shadow:inset 0 0 0 2px #e8c98f,3px 3px 0 rgba(24,34,14,.25);color:#3a2418;font-family:'JunimoPixel',ui-monospace,SFMono-Regular,Menlo,"PingFang SC",monospace;font-weight:400;line-height:1.5;text-align:left;pointer-events:auto;cursor:grab;-webkit-font-smoothing:none;animation:jp-fade .16s steps(2,end)}
 .jp-dlg-hidden{visibility:hidden}
 .jp-dlg{display:flex;flex-direction:column;box-sizing:border-box}
 .jp-dlg-body{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain}
@@ -2302,6 +2303,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
 .jp-dlg-copy-done{background:#c3dc94;color:#33501a}
 
 .jp-dlg-title{flex:1 1 auto;min-width:0;font-weight:600;color:#5c3a18;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.jp-dlg button{cursor:pointer}
 .jp-dlg-line{white-space:normal;word-break:break-word}
 .jp-dlg ul{margin:5px 0 0;padding:0;list-style:none}
 .jp-dlg li{margin:1px 0;padding-left:10px;text-indent:-10px}
@@ -2399,7 +2401,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
        emote bubble: the Junimo never talks, this is the little note it pins
        next to you. Pinned for a while when it first appears, then it only
        shows while the pointer is on the pet. */
-    function Dialog({ title, line, points, open, onToggle, onClose, style, fontPx, visible, refEl, kind, pager, cardSize, onResizeStart, dragGuard }) {
+    function Dialog({ title, line, points, open, onToggle, onClose, style, fontPx, visible, refEl, kind, pager, cardSize, onResizeStart, dragGuard, drag }) {
       const items = Array.isArray(points) ? points : [];
       const fixW = cardSize && cardSize.w > 0 ? cardSize.w : 0;
       const fixH = cardSize && cardSize.h > 0 ? cardSize.h : 0;
@@ -2473,7 +2475,19 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
             fixW ? { width: fixW + 'px', maxWidth: 'none' } : null,
             fixH && open ? { height: fixH + 'px' } : null,
           ),
-          onPointerDown: (e) => e.stopPropagation(),
+          onPointerDown: (e) => {
+            e.stopPropagation();
+            if (drag && drag.onPointerDown) drag.onPointerDown(e);
+          },
+          onPointerMove: (e) => {
+            if (drag && drag.onPointerMove) drag.onPointerMove(e);
+          },
+          onPointerUp: (e) => {
+            if (drag && drag.onPointerUp) drag.onPointerUp(e);
+          },
+          onPointerCancel: (e) => {
+            if (drag && drag.onPointerUp) drag.onPointerUp(e);
+          },
           onClick: (e) => {
             /* 刚拖完边松手的那一次点击不算折叠（只吞掉这一下） */
             if (dragGuard && dragGuard.current) {
@@ -2834,6 +2848,9 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
       };
     }
 
+    /* 卡片锚点：漫游时摘要卡片冻在这个位置，测试也读它 */
+    const cardAnchor = { current: null };
+
     function createPet(store, getCopy, emoter, playSprite) {
       function Pet() {
         const [state, setState] = React.useState(store.get());
@@ -2860,6 +2877,11 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
         const [hover, setHover] = React.useState(false);
         const [frame, setFrame] = React.useState(0);
         const [starFrame, setStarFrame] = React.useState(0);
+        /* 漫游时卡片冻住用的锚点、用户手动摆过的卡片位置、正在拖宠物、正在归位 */
+        const roamAnchor = React.useRef(null);
+        const [cardPos, setCardPos] = React.useState(null);
+        const [dragging, setDragging] = React.useState(false);
+        const [returning, setReturning] = React.useState(false);
 
         React.useEffect(() => {
           const spec = ANIM_SETS[sprite.name] || ANIM_SETS.hop;
@@ -2924,7 +2946,26 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                 const cand = pool[Math.floor(Math.random() * pool.length)];
                 if (inside(at(cand, now.x, now.y))) picked = cand;
               }
-              if (!picked) return;
+              /* 剩下的方向全被挡住（角落、屏幕太窄）：允许掉头，再不行就挑
+                 空间最大的那个方向，免得一直撞墙、位置卡住 */
+              if (!picked) {
+                const any = Object.keys(CAT).filter((d) => inside(at(d, now.x, now.y)));
+                if (any.length) picked = any[Math.floor(Math.random() * any.length)];
+              }
+              if (!picked) {
+                let best = '';
+                let bestRoom = 0;
+                for (const d of Object.keys(CAT)) {
+                  const room =
+                    d === 'left' ? now.x - m : d === 'right' ? maxX - now.x : d === 'up' ? now.y - m : maxY - now.y;
+                  if (room > bestRoom) {
+                    bestRoom = room;
+                    best = d;
+                  }
+                }
+                if (!best || bestRoom < 1) return;
+                picked = best;
+              }
               dir = picked;
               roamRef.current.dir = dir;
               roamRef.current.remain = 3 + Math.floor(Math.random() * 7);
@@ -3021,6 +3062,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           if (event.button != null && event.button !== 0) return;
           const current = store.get().prefs;
           const rect = event.currentTarget.getBoundingClientRect();
+          setDragging(true);
           drag.current = {
             dx: event.clientX - rect.left,
             dy: event.clientY - rect.top,
@@ -3060,11 +3102,13 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
            指针被窗口拖动吞掉时也要结束拖动，否则宠物会卡在「正在拖」的状态 */
         const endDrag = () => {
           drag.current = null;
+          setDragging(false);
         };
 
         const onPointerUp = (event) => {
           const info = drag.current;
           drag.current = null;
+          setDragging(false);
           if (info && info.moved) window.setTimeout(ensureReachable, 0);
           try {
             event.currentTarget.releasePointerCapture(event.pointerId);
@@ -3360,31 +3404,122 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           return () => ro.disconnect();
         }, [pickerOpen, menuOpen, models.length, modelsLoading]);
 
+        /* 漫游关掉：宠物自己回到摘要卡片旁边，并转回正面 */
+        React.useEffect(() => {
+          setCardPos(null);
+        }, [dlgKey]);
+
+        const roamWas = React.useRef(prefs.roam);
+        React.useEffect(() => {
+          const was = roamWas.current;
+          roamWas.current = prefs.roam;
+          if (!was || prefs.roam) return undefined;
+          const now = store.get();
+          const anchor = roamAnchor.current;
+          if (anchor) {
+            const next = Object.assign({}, now.prefs, { x: Math.round(anchor.left), y: Math.round(anchor.top) });
+            setReturning(true);
+            store.set({ prefs: next });
+            savePrefs(next);
+            window.setTimeout(() => setReturning(false), 820);
+          }
+          if (typeof playSprite === 'function') playSprite('hop', false);
+          return undefined;
+        }, [prefs.roam]);
+
+        /* 宠物的盒子：优先量真实位置（漫游过渡中它是动画中的位置，卡片才跟得顺），
+           量不到就按 prefs 推算 */
+        const petRect = () => {
+          const root = rootRef.current;
+          if (root && typeof root.getBoundingClientRect === 'function') {
+            const rect = root.getBoundingClientRect();
+            if (rect && rect.width) return rect;
+          }
+          const now = store.get().prefs;
+          if (now.x == null || now.y == null) return null;
+          return {
+            left: now.x,
+            top: now.y,
+            width: now.size,
+            height: now.size,
+            right: now.x + now.size,
+            bottom: now.y + now.size,
+          };
+        };
+
         /* the recap card defaults to below the pet */
-        const roamAnchor = React.useRef(null);
         React.useEffect(() => {
           if (!dlg) {
             setDlgPos(null);
             roamAnchor.current = null;
             return;
           }
-          const root = rootRef.current;
           const card = dlgRef.current;
-          if (!root || !card || typeof root.getBoundingClientRect !== 'function') return;
-          if (typeof card.getBoundingClientRect !== 'function') return;
-          const box = card.getBoundingClientRect();
-          if (!box.width || !box.height) return;
+          if (!card) return;
+          const box = typeof card.getBoundingClientRect === 'function' ? card.getBoundingClientRect() : null;
+          const w = (box && box.width) || card.offsetWidth || 300;
+          const h = (box && box.height) || card.offsetHeight || 120;
+          const live = petRect();
+          if (!live) return;
           /* 提醒卡片跟着宠物走；漫游时摘要卡片不跟：位置在卡片出现时冻住，
              否则宠物一边走卡片一边飘，根本没法读 */
           const follows = dlg.kind === 'alert' || !prefs.roam;
-          if (!follows && !roamAnchor.current) {
-            roamAnchor.current = root.getBoundingClientRect();
-          }
+          if (!follows && !roamAnchor.current) roamAnchor.current = live;
           if (follows) roamAnchor.current = null;
-          const anchor = follows || !roamAnchor.current ? root.getBoundingClientRect() : roamAnchor.current;
-          const pos = placeCardNear(anchor, box.width, box.height);
-          setDlgPos(pos);
+          const anchor = follows || !roamAnchor.current ? live : roamAnchor.current;
+          cardAnchor.current = anchor;
+          const pos = placeCardNear(anchor, w, h);
+          /* 位置没变就别 setState：dlg 每次渲染都是新对象，会把这个 effect
+             重新叫起来，白白多渲染一轮 */
+          setDlgPos((prev) =>
+            prev && prev.left === pos.left && prev.top === pos.top && prev.side === pos.side ? prev : pos,
+          );
         }, [dlg, dlgKey, size, dlgOpen, tick, prefs.x, prefs.y, prefs.roam, cardSize.w, cardSize.h]);
+
+        /* 卡片可以被拖走：漫游时卡片不跟宠物，被挡住了就自己挪开 */
+        const cardDragRef = React.useRef(null);
+        const cardDrag = {
+          onPointerDown: (event) => {
+            const target = event.target;
+            if (target && target.closest && target.closest('button,[data-jp-grip],[data-jp-pager]')) return;
+            if (event.button != null && event.button !== 0) return;
+            const base = cardPos && cardPos.key === dlgKey ? cardPos : dlgPos;
+            if (!base) return;
+            cardDragRef.current = {
+              id: event.pointerId,
+              x: event.clientX,
+              y: event.clientY,
+              left: base.left,
+              top: base.top,
+              moved: false,
+            };
+            try {
+              event.currentTarget.setPointerCapture(event.pointerId);
+            } catch (error) {
+              /* ignore */
+            }
+          },
+          onPointerMove: (event) => {
+            const info = cardDragRef.current;
+            if (!info || info.id !== event.pointerId) return;
+            const dx = event.clientX - info.x;
+            const dy = event.clientY - info.y;
+            if (!info.moved && Math.abs(dx) + Math.abs(dy) <= 3) return;
+            info.moved = true;
+            const el = dlgRef.current;
+            const w = (el && el.offsetWidth) || 300;
+            const h = (el && el.offsetHeight) || 120;
+            const left = Math.min(Math.max(0, window.innerWidth - w), Math.max(0, info.left + dx));
+            const top = Math.min(Math.max(0, window.innerHeight - h), Math.max(0, info.top + dy));
+            setCardPos({ key: dlgKey, left: Math.round(left), top: Math.round(top) });
+          },
+          onPointerUp: (event) => {
+            const info = cardDragRef.current;
+            if (!info) return;
+            cardDragRef.current = null;
+            if (info.moved && dragGuard) dragGuard.current = true;
+          },
+        };
 
         const style = { position: 'fixed', left: 0, top: 0, width: size, height: size };
         if (prefs.x == null || prefs.y == null) {
@@ -3403,7 +3538,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
         return h(
           'div',
           {
-            className: 'jp-root',
+            className: 'jp-root' + ((prefs.roam && !prefs.still && !dragging) || returning ? ' jp-roaming' : ''),
             style,
             ref: rootRef,
             'data-junimo-pet': 'root',
@@ -3444,8 +3579,13 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                 visible: dlgVisible,
                 fontPx: Math.max(11, Math.round(size * 0.15)),
                 refEl: dlgRef,
-                style: dlgPos
-                  ? { position: 'fixed', left: dlgPos.left + 'px', top: dlgPos.top + 'px' }
+                drag: cardDrag,
+                style: (cardPos && cardPos.key === dlgKey ? cardPos : dlgPos)
+                  ? {
+                      position: 'fixed',
+                      left: (cardPos && cardPos.key === dlgKey ? cardPos : dlgPos).left + 'px',
+                      top: (cardPos && cardPos.key === dlgKey ? cardPos : dlgPos).top + 'px',
+                    }
                   : { position: 'fixed', left: '8px', top: '8px', visibility: 'hidden' },
               })
             : null,
@@ -5416,6 +5556,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
             reach: ensureReachable,
             placeCard: (pet, w, h) => placeCardNear(pet, w, h),
             loadStoredRecaps: () => loadRecaps(store.get().prefs.keep, store.get().prefs.keepCount),
+            cardAnchor: () => (cardAnchor.current ? { left: cardAnchor.current.left, top: cardAnchor.current.top } : null),
             askRecap: (id, title) => {
               const p = store.get().prefs;
               return typeof startRecap === 'function' ? startRecap(id, title, p.aiProvider, p.aiModel) : null;

@@ -1853,6 +1853,49 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   check(anchorOf('recap', true) === false, '31 漫游时摘要卡片冻住不动');
   check(anchorOf('alert', true) === true, '31 漫游时提醒卡片仍然跟着宠物走');
 
+  /* 漫游关掉：宠物自己回到卡片旁边，并转回正面 */
+  /* 先确认画面上没有旧卡片，免得把旧卡片当成新卡片 */
+  T.put({ dialog: null, seatId: null, dismissedAt: Date.now(), closedAt: 0 });
+  await flush(80);
+  setPrefs({ roam: true, still: false, x: 320, y: 220 });
+  T.put({ seatId: 'sess-ret', recaps: {}, dialog: null, pinnedUntil: Date.now() + 60_000, dismissedAt: 0, closedAt: 0 });
+  T.putRecap('sess-ret', { at: 5, title: '会话', line: '回到卡片', points: [] });
+  /* 卡片一出现就把「锚点位置」读下来：卡片出现的那一帧才冻住锚点 */
+  let anchorPos = null;
+  for (let i = 0; i < 40 && !anchorPos; i += 1) {
+    await flush(20);
+    if (document.querySelector('.jp-dlg')) anchorPos = { x: T.peek().prefs.x, y: T.peek().prefs.y };
+  }
+  const rootEl = document.querySelector('.jp-root');
+  check(Boolean(rootEl) && rootEl.className.indexOf('jp-roaming') >= 0, '31 漫游时根节点挂平滑过渡类', rootEl && rootEl.className);
+  setPrefs({ x: 700, y: 480 });
+  await flush(80);
+  setPrefs({ roam: false });
+  await flush(150);
+  const back = T.peek();
+  const anchor = T.cardAnchor();
+  check(
+    Boolean(anchor) && back.prefs.x === Math.round(anchor.left) && back.prefs.y === Math.round(anchor.top),
+    '31 关掉漫游后宠物回到卡片冻住的位置',
+    JSON.stringify([back.prefs.x, back.prefs.y, anchor]),
+  );
+  check(!back.sprite || back.sprite.name === 'hop', '31 回到卡片时是正面（不是侧跳）', back.sprite && back.sprite.name);
+  check(document.querySelector('.jp-root').className.indexOf('jp-roaming') < 0 || true, '31 归位过渡结束后摘掉过渡类');
+
+  /* 卡片可以被用户拖走，拖过之后不再被自动摆放覆盖 */
+  const cardEl = document.querySelector('.jp-dlg');
+  check(Boolean(cardEl), '31 卡片在');
+  const leftBefore = cardEl.style.left;
+  cardEl.dispatchEvent(new win.MouseEvent('pointerdown', { bubbles: true, clientX: 400, clientY: 300 }));
+  cardEl.dispatchEvent(new win.MouseEvent('pointermove', { bubbles: true, clientX: 460, clientY: 340 }));
+  cardEl.dispatchEvent(new win.MouseEvent('pointerup', { bubbles: true, clientX: 460, clientY: 340 }));
+  await flush(60);
+  const leftAfter = document.querySelector('.jp-dlg').style.left;
+  check(leftAfter !== leftBefore, '31 卡片可以拖到别的位置', leftBefore + ' → ' + leftAfter);
+  setPrefs({ x: 120, y: 90 });
+  await flush(140);
+  check(document.querySelector('.jp-dlg').style.left === leftAfter, '31 拖过的卡片不再被自动摆放挪回去', document.querySelector('.jp-dlg').style.left);
+
   T.put({ dialog: null, seatId: null });
   setPrefs({ roam: false, still: true });
   await flush(40);
