@@ -1053,19 +1053,6 @@ window.__ModuleLoader__.load({
     }
 
     /* 按当前保留设置裁剪已经存在的摘要（改条数、关掉保留都要立刻生效） */
-    function trimRecaps(recaps, limit) {
-      const n = Math.max(1, Math.round(Number(limit) || 1));
-      const out = {};
-      Object.keys(recaps || {}).forEach((id) => {
-        const bag = recaps[id];
-        if (!bag || !Array.isArray(bag.list) || !bag.list.length) return;
-        const list = bag.list.slice(0, n);
-        const index = Math.min(Math.max(0, bag.index || 0), list.length - 1);
-        out[id] = { list, index, seenAt: bag.seenAt || 0, freshAt: index > 0 ? bag.freshAt || 0 : 0 };
-      });
-      return out;
-    }
-
     /* the session holding the newest recap (fallback when no seat is mounted) */
     function latestRecapSession(recaps) {
       if (!recaps || typeof recaps !== 'object') return null;
@@ -1517,15 +1504,11 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
 .jp-dlg-body{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain}
 .jp-dlg-grip{position:absolute;width:12px;height:12px;z-index:2;pointer-events:auto}
 .jp-dlg-grip:hover{background:rgba(122,74,33,.22)}
-.jp-dlg-grip-n{left:14px;right:14px;top:0;width:auto;height:6px;cursor:ns-resize}
-.jp-dlg-grip-s{left:14px;right:14px;bottom:0;width:auto;height:6px;cursor:ns-resize}
-.jp-dlg-grip-w{top:14px;bottom:14px;left:0;width:6px;height:auto;cursor:ew-resize}
-.jp-dlg-grip-e{top:14px;bottom:14px;right:0;width:6px;height:auto;cursor:ew-resize}
-.jp-dlg-grip-nw{left:0;top:0;cursor:nwse-resize}
-.jp-dlg-grip-ne{right:0;top:0;cursor:nesw-resize}
-.jp-dlg-grip-sw{left:0;bottom:0;cursor:nesw-resize}
-.jp-dlg-grip-se{right:0;bottom:0;cursor:nwse-resize}
-.jp-dlg-head{display:flex;align-items:center;gap:6px;margin-bottom:2px}
+.jp-dlg-grip-n{left:14px;right:14px;top:0;width:auto;height:8px;cursor:ns-resize}
+.jp-dlg-grip-s{left:14px;right:14px;bottom:0;width:auto;height:8px;cursor:ns-resize}
+.jp-dlg-grip-w{top:14px;bottom:14px;left:0;width:8px;height:auto;cursor:ew-resize}
+.jp-dlg-grip-e{top:14px;bottom:14px;right:0;width:8px;height:auto;cursor:ew-resize}
+.jp-dlg-head{flex:0 0 auto;display:flex;align-items:center;gap:6px;margin-bottom:2px}
 .jp-dlg-acts{flex:0 0 auto;display:flex;align-items:center;gap:2px;height:16px;margin-left:auto;position:relative;right:-8px}
 .jp-dlg-head > .jp-dlg-title ~ .jp-dlg-acts{top:-6px}
 .jp-pager{flex:0 0 auto;display:flex;align-items:center;height:16px;user-select:none}
@@ -2287,7 +2270,8 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
             const dx = e.clientX - sx;
             const dy = e.clientY - sy;
             setCardSize((prev) => {
-              const next = { w: prev.w || startW, h: prev.h || startH };
+              /* 只改被拖的那一轴：拖高时不要顺手把自适应宽度锁成固定值 */
+              const next = { w: prev.w, h: prev.h };
               if (hasX) next.w = Math.max(180, Math.min(560, Math.round(startW + (corner.indexOf('e') >= 0 ? dx : -dx))));
               if (hasY) next.h = Math.max(56, Math.min(520, Math.round(startH + (corner.indexOf('s') >= 0 ? dy : -dy))));
               return next;
@@ -2296,6 +2280,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           const onUp = () => {
             window.removeEventListener('pointermove', onMove);
             window.removeEventListener('pointerup', onUp);
+            window.removeEventListener('pointercancel', onUp);
             const size = cardSizeRef.current;
             const patch = {};
             if (hasX) patch.cardW = size.w;
@@ -2304,6 +2289,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           };
           window.addEventListener('pointermove', onMove);
           window.addEventListener('pointerup', onUp);
+          window.addEventListener('pointercancel', onUp);
         };
         const [hover, setHover] = React.useState(false);
         const [tick, setTick] = React.useState(0);
@@ -2423,9 +2409,6 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
            the pet (it usually is, the cross sits right next to it), so a
            dismissed card stays hidden until the pointer leaves and comes back */
         const dlgVisible = Boolean(dlg) && (pinnedUp || (hover && !closedAt));
-        const repinDlg = () => {
-          if (dlg) pin(12000);
-        };
         function pin(ms) {
           const now = Date.now();
           store.set({ pinnedUntil: now + ms, dismissedAt: now, closedAt: 0 });
@@ -3409,13 +3392,6 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         return box && isFinite(box.height) ? Math.round(box.height) : 0;
       };
 
-      const isShrunk = () => {
-        const c = (noteRef.current && noteRef.current.collapsed) || NOTE_COLLAPSED;
-        return c.panel === true || c.todos === true || c.notes === true;
-      };
-      /* 只剩标题栏（整块收起）。收起某个区域不算——那种情况面板还是完整的一块 */
-      const isBarOnly = () => (((noteRef.current && noteRef.current.collapsed) || NOTE_COLLAPSED).panel === true);
-
       const measureSec = (el) => {
         if (!el || typeof el.getBoundingClientRect !== 'function') return 0;
         const box = el.getBoundingClientRect();
@@ -4088,11 +4064,14 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
 
       /* 摘要一变就落盘：重启 DSH（比如只为更新插件）之后还在 */
       let savedRecaps = store.get().recaps;
-      store.subscribe((state) => {
+      const unsubscribeRecaps = store.subscribe((state) => {
         if (state.recaps === savedRecaps) return;
         savedRecaps = state.recaps;
         saveRecaps(state.recaps);
       });
+      if (typeof ctx.effect === 'function' && typeof unsubscribeRecaps === 'function') {
+        ctx.effect(() => () => unsubscribeRecaps());
+      }
 
       const getCopy = () => {
         let active = '';
@@ -4215,6 +4194,17 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
           /* 只有「屏幕上正开着的那个会话」才把卡片顶出来；别的会话的摘要先存着，
              等你切过去再看 */
           if (!before.seatId || sameSession(before.seatId, sessionKey)) pinCard(12000);
+        }).catch((error) => {
+          /* 成功路径里抛出来的异常也要落到状态行：之前这里没有 catch，
+             一旦抛错就变成「已等 N 秒…」永远转下去，而且只有控制台有线索 */
+          const now = store.get();
+          const known = now.recapError && now.recapError.at >= askedAt;
+          store.set({
+            traceAskAt: 0,
+            recapError: known
+              ? now.recapError
+              : { at: Date.now(), reason: 'error', message: String((error && error.message) || error) },
+          });
         });
       };
       startRecap = runRecap;
