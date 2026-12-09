@@ -8,9 +8,12 @@ DSH 界面的角落宠物插件。宠物是星露谷的祝尼魔，主要用途�
 
 **默认值**：声音开 · 心情气泡开 · 绿色 · **静止开**（不蹦跳，少分散注意力）· AI 播报关 · 96px
 
-![提醒卡片](docs/card-recap.webp)
+<p align="center">
+  <img src="docs/card-recap.webp" height="240" alt="提醒卡片" />
+  <img src="docs/card-current.webp" height="240" alt="摘要卡片：翻页、复制、关闭" />
+</p>
 
-*上图为实际运行截图：祝尼魔 + 表情气泡 + 展开后的卡片（第一行会话名，第二行摘要）。*
+*左：提醒卡片（审批 / 卡住 / 表情）· 右：摘要卡片（会话名 + 一句话摘要 + 要点，右上角依次是翻页、复制、关闭）。两张都是实际运行截图。*
 
 ---
 
@@ -71,7 +74,7 @@ DSH 界面的角落宠物插件。宠物是星露谷的祝尼魔，主要用途�
 
 右键 → **便签**，随便写：待办、想法、今天发生的事。点「一键整理」，交给**你在菜单里选的那个模型**，输出两块：
 
-![便签面板](docs/note-panel.webp)
+<p align="center"><img src="docs/note-panel.webp" height="240" alt="便签面板" /></p>
 
 *便签面板：上面写内容 → 点「一键整理」→ 中间是待办（右侧倒计时药丸，悬停看具体时间）、下面是记事；右键任意一条可以编辑或删除。*
 
@@ -386,12 +389,12 @@ junimo-pet/
 ├── client.js           # 浏览器侧全部实现
 ├── icon.svg            # 插件图标
 ├── locale/             # 插件列表名称与简介
-├── docs/               # 截图：card-recap.webp（提醒卡片）、note-panel.webp（便签面板）
+├── docs/               # 截图：card-recap.webp（提醒卡片）、card-current.webp（摘要卡片）、note-panel.webp（便签面板）
 ├── test/
 │   ├── nudge-timeline.mjs   # 提醒时序测试（假时钟）
 │   ├── excerpt-budget.mjs   # 摘录预算与脱敏测试
 │   ├── organize.mjs         # 便签整理接口测试（假模型）
-│   └── note-ui.mjs          # 便签面板渲染测试（需要 jsdom，缺了就跳过）
+│   └── note-ui.mjs          # 界面渲染测试（需要 jsdom，缺了就跳过）
 ├── LICENSE
 └── README.md
 ```

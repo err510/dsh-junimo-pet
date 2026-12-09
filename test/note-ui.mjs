@@ -45,6 +45,8 @@ const dom = new JSDOM('<!doctype html><html><head></head><body><div id="app"></d
   pretendToBeVisual: true,
 });
 const win = dom.window;
+/* 测试页面标记：client.js 只在这个标记下挂 window.__junimoTestHooks */
+win.__JUNIMO_TEST__ = true;
 for (const key of [
   'window', 'document', 'navigator', 'localStorage', 'HTMLElement', 'Element', 'Node', 'Event',
   'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'CustomEvent', 'ResizeObserver', 'MutationObserver',
@@ -1288,6 +1290,7 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
     Boolean(head) && Boolean(head.querySelector('.jp-dlg-acts')) && !body.contains(head),
     '按钮组在滚动区外面（负偏移不会被裁掉、也不会撑出横向滚动条）',
   );
+  check(/window\.__JUNIMO_TEST__ === true/.test(SRC), '测试钩子只在测试页面注册（生产包不往 window 上挂东西）');
   const styleText = [...document.querySelectorAll('style')].map((el) => el.textContent || '').join('\n');
   check(/\.jp-dlg-title\{[^}]*flex:1 1 auto/.test(styleText) && /\.jp-dlg-title\{[^}]*min-width:0/.test(styleText), '标题可收缩（flex:1 + min-width:0），省略号才出得来');
   check(!/\.jp-dlg-line\{[^}]*padding-right/.test(styleText), '摘要不再为按钮留右侧内边距');

@@ -76,6 +76,8 @@ async function boot(prefs) {
   };
   sandbox.globalThis = sandbox;
   sandbox.window = sandbox;
+  /* 测试页面标记：client.js 只在这个标记下挂 window.__junimoTestHooks */
+  sandbox.__JUNIMO_TEST__ = true;
   sandbox.document = doc;
   sandbox.localStorage = { getItem: (k) => (storage.has(k) ? storage.get(k) : null), setItem: (k, v) => storage.set(k, String(v)), removeItem: (k) => storage.delete(k) };
   sandbox.AudioContext = AC;

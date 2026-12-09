@@ -2421,12 +2421,6 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           store.set({ pinnedUntil: now + ms, dismissedAt: now, closedAt: 0 });
         }
 
-        /* only a reminder may adopt a card: pinning a card by hand (a click on
-           the pet, or a recap that arrives while a reminder is up) must not turn
-           that card into something the watchdog is allowed to withdraw */
-        function pinCard(ms) {
-          pin(ms);
-        }
 
         /* the menu opens upwards unless there is no room above */
         React.useEffect(() => {
@@ -4440,8 +4434,10 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
           if (hadStall && alertKind === 'stall') clearAlertCard();
         }
 
-        /* a seam for the harness: the same two calls the watchdog makes */
-        if (typeof window !== 'undefined') {
+        /* a seam for the harness only: the test page sets window.__JUNIMO_TEST__
+           before the module loads, the real app never does — so the production
+           bundle exposes nothing on window */
+        if (typeof window !== 'undefined' && window.__JUNIMO_TEST__ === true) {
           window.__junimoTestHooks = {
             showAlert: showAlertCard,
             clearAlert: clearAlertCard,
