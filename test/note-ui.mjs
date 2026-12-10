@@ -112,7 +112,10 @@ globalThis.fetch = (url, init) => {
 
 let loaderDef = null;
 win.__ModuleLoader__ = { load: (def) => { loaderDef = def; } };
-win.localStorage.setItem('dsh-junimo-pet:v1', JSON.stringify({ aiProvider: 'p', aiModel: 'm', size: 96, keep: true, keepCount: 6 }));
+win.localStorage.setItem(
+  'dsh-junimo-pet:v1',
+  JSON.stringify({ talk: true, aiProvider: 'p', aiModel: 'm', size: 96, keep: true, keepCount: 6 }),
+);
 new Function('window', 'document', 'localStorage', SRC)(win, win.document, win.localStorage);
 
 const plugin = loaderDef.factory((name) => {
@@ -649,8 +652,17 @@ if (area) {
   check(Boolean(hooks && hooks.put), '有测试钩子可以塞一张卡片');
   if (hooks && hooks.put) {
     await act(async () => {
+      /* 摘要卡片是「按会话派生」的：塞一条已读摘要 + 把它设成当前会话 */
       hooks.put({
-        dialog: { title: '祝尼魔', line: '刚整理完一批东西。', points: [], at: Date.now() },
+        recaps: {
+          'sess-hover': {
+            list: [{ at: 900, title: '祝尼魔', line: '刚整理完一批东西。', points: [] }],
+            index: 0,
+            seenAt: 900,
+            freshAt: 0,
+          },
+        },
+        seatId: 'sess-hover',
         pinnedUntil: 0,
         dismissedAt: 0,
         closedAt: 0,
@@ -1258,7 +1270,8 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
 /* 20. 卡片上的复制：只有 AI 摘要才有，点了不折叠（回归 m08373） */
 {
   const hooks = win.__junimoTestHooks;
-  const cardNow = () => document.querySelector('.jp-dlg');
+  const cardNow = () => document.querySelector('.jp-dlg:not(.jp-dlg-extra)');
+  const extraNow = (kind) => document.querySelector('.jp-dlg-extra[data-jp-extra="' + kind + '"]');
   let copiedText = '';
   Object.defineProperty(win.navigator, 'clipboard', {
     configurable: true,
@@ -1271,6 +1284,8 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   });
 
   const base = Date.now();
+  /* 摘要卡片要用 AI：前面的用例可能把播报关掉了 */
+  hooks.put({ prefs: Object.assign({}, hooks.peek().prefs, { talk: true, aiProvider: 'p', aiModel: 'm' }) });
   hooks.put({ seatId: 'sess-a', recaps: {}, dialog: null });
   hooks.putRecap('sess-a', { at: base, title: '会话 A', line: '测试全过了', points: ['P1', 'P2'] });
   hooks.put({ pinnedUntil: base + 60_000, dismissedAt: 0, closedAt: 0 });
@@ -1338,10 +1353,10 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
     pinnedUntil: Date.now() + 60_000,
   });
   await flush(150);
-  check(Boolean(cardNow()), '20 提醒卡片渲染出来了');
-  check(!document.querySelector('.jp-dlg-copy'), '提醒卡片没有复制按钮');
-  check(!cardNow().className.includes('jp-dlg-has-copy'), '提醒卡片没有复制按钮的排版类');
-  const alertHead = cardNow().firstElementChild;
+  check(Boolean(extraNow('alert')), '20 提醒卡片渲染出来了');
+  check(!extraNow('alert').querySelector('.jp-dlg-copy'), '提醒卡片没有复制按钮');
+  check(!extraNow('alert').className.includes('jp-dlg-has-copy'), '提醒卡片没有复制按钮的排版类');
+  const alertHead = extraNow('alert').firstElementChild;
   const alertActs = alertHead && alertHead.querySelector('.jp-dlg-acts');
   check(
     Boolean(alertActs) && alertActs.children.length === 1 && alertActs.children[0].className.includes('jp-dlg-x'),
@@ -1375,10 +1390,11 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
     noTitle.className,
   );
 
-  /* 表情卡片也不给 */
-  hooks.put({ dialog: { title: '会话 C', line: '测试全过了', points: [], at: Date.now(), kind: 'emote' } });
+  /* 对话卡片也不给 */
+  hooks.put({ talkCard: { title: '会话 C', line: '测试全过了', points: [], at: Date.now(), ttl: 12000, kind: 'talk' } });
   await flush(150);
-  check(!document.querySelector('.jp-dlg-copy'), '表情卡片没有复制按钮');
+  check(Boolean(extraNow('talk')), '对话卡片渲染出来了');
+  check(!extraNow('talk').querySelector('.jp-dlg-copy'), '对话卡片没有复制按钮');
 
   hooks.put({ dialog: null, recaps: {}, seatId: null });
   await flush(100);
@@ -1474,7 +1490,7 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
 
   T.put({ seatId: 'sess-empty' });
   await flush(150);
-  check(!document.querySelector('.jp-dlg'), '23 切到没有摘要的会话，卡片不显示');
+  check(!document.querySelector('.jp-dlg:not(.jp-dlg-extra)'), '23 切到没有摘要的会话，卡片不显示');
 }
 
 /* 24. 提醒优先：审批卡片压过摘要，撤掉后摘要自己回来 */
@@ -1482,12 +1498,18 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   const T = window.__junimoTestHooks;
   T.put({ seatId: 'sess-a', dialog: null, pinnedUntil: Date.now() + 60_000 });
   await flush(120);
-  T.put({ dialog: { title: '会话 B', line: '有 1 个待审批', points: [], at: Date.now(), kind: 'alert' } });
+  T.put({ dialog: { title: '会话 B', line: '有 1 个待审批', points: [], at: Date.now(), ttl: 12000, kind: 'alert' } });
   await flush(150);
-  const line = () => (document.querySelector('.jp-dlg-line') || {}).textContent;
-  check(line() === '有 1 个待审批', '24 提醒压过摘要', line());
-  check(!document.querySelector('.jp-pager'), '24 提醒卡片没有翻页');
-  check(!document.querySelector('.jp-dlg-copy'), '24 提醒卡片没有复制');
+  const alertLine = () => {
+    const el = document.querySelector('.jp-dlg-extra[data-jp-extra="alert"]');
+    return el ? (el.querySelector('.jp-dlg-line') || {}).textContent : '';
+  };
+  const recapLine = () => (document.querySelector('.jp-dlg:not(.jp-dlg-extra) .jp-dlg-line') || {}).textContent;
+  const line = recapLine;
+  check(alertLine() === '有 1 个待审批', '24 提醒卡片单独出现', alertLine());
+  check(recapLine() === 'A 的摘要', '24 提醒卡片出现时摘要卡片还在', recapLine());
+  check(!document.querySelector('.jp-dlg-extra .jp-pager'), '24 提醒卡片没有翻页');
+  check(!document.querySelector('.jp-dlg-extra .jp-dlg-copy'), '24 提醒卡片没有复制');
 
   /* 摘要要活过重启：一变就写进 localStorage，重启后能读回来 */
   const saved = JSON.parse(window.localStorage.getItem('dsh-junimo-pet:recaps') || '{}');
@@ -1745,7 +1767,11 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   /* 提醒卡片不给把手 */
   T.put({ dialog: { title: '会话 Z', line: '有 1 个待审批', points: [], at: Date.now(), kind: 'alert' } });
   await flush(80);
-  check(document.querySelectorAll('.jp-dlg-grip').length === 0, '28 提醒卡片没有拖动把手', document.querySelectorAll('.jp-dlg-grip').length);
+  check(
+    document.querySelectorAll('.jp-dlg-extra .jp-dlg-grip').length === 0,
+    '28 提醒卡片没有拖动把手',
+    document.querySelectorAll('.jp-dlg-extra .jp-dlg-grip').length,
+  );
   T.put({ dialog: null, seatId: 'sess-z' });
   await flush(60);
 
@@ -2224,10 +2250,27 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
     Object.defineProperty(el6, 'offsetHeight', { configurable: true, get: () => 60 });
     await clickHead(el6);
     const back = T.peek().prefs;
+    /* 卡片跟着宠物走的时候，宠物不一定能精确回到原位（卡片会占住那个点），
+       但必须做到：不再压在卡片上，而且确实朝原位方向挪回来了 */
+    const cr = cardRectNow();
+    const petBox = {
+      left: back.x,
+      top: back.y,
+      width: back.size,
+      height: back.size,
+      right: back.x + back.size,
+      bottom: back.y + back.size,
+    };
+    const noHit =
+      petBox.left >= cr.left + cr.width ||
+      cr.left >= petBox.right ||
+      petBox.top >= cr.top + cr.height ||
+      cr.top >= petBox.bottom;
+    check(noHit, '31 折叠后宠物不压在卡片上', JSON.stringify([back.x, back.y, cr]));
     check(
-      back.x === before.x && back.y === before.y,
-      '31 卡片折叠后宠物回到原位',
-      JSON.stringify([before.x, before.y, back.x, back.y]),
+      back.x !== pushed.x || back.y !== pushed.y,
+      '31 折叠后宠物从被挤开的位置挪回来',
+      JSON.stringify([pushed.x, pushed.y, back.x, back.y]),
     );
     Object.defineProperty(el6, 'offsetHeight', { configurable: true, get: () => 240 });
   }
@@ -2296,18 +2339,36 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
     await flush(140);
     commandQueue.push({ emote: 'note', note: '我来看看', sessionId: 'sess-emote' });
     await flush(2900);
-    check((T.peek().dialog || {}).kind === 'emote', '31 表情备注变成了一张提醒卡', JSON.stringify(T.peek().dialog));
-    const withNote = document.querySelector('.jp-dlg');
-    check(Boolean(withNote) && String(withNote.textContent).includes('我来看看'), '31 备注内容显示出来了', withNote ? String(withNote.textContent).slice(0, 40) : 'no card');
-    T.clearAlert();
-    await flush(160);
-    check(!T.peek().dialog, '31 表情备注能被收掉');
-    const afterNote = document.querySelector('.jp-dlg');
+    check((T.peek().talkCard || {}).kind === 'talk', '31 备注变成了对话卡片', JSON.stringify(T.peek().talkCard));
+    const talkCard = document.querySelector('.jp-dlg-extra[data-jp-extra="talk"]');
     check(
-      Boolean(afterNote) && String(afterNote.textContent).includes('摘要在这'),
-      '31 收掉备注后摘要卡片自己回来',
-      afterNote ? String(afterNote.textContent).slice(0, 60) : 'no card',
+      Boolean(talkCard) && String(talkCard.textContent).includes('我来看看'),
+      '31 对话卡片显示出来了',
+      talkCard ? String(talkCard.textContent).slice(0, 40) : 'no card',
     );
+    const recapCard = document.querySelector('.jp-dlg:not(.jp-dlg-extra)');
+    check(
+      Boolean(recapCard) && String(recapCard.textContent).includes('摘要在这'),
+      '31 对话卡片不挡摘要卡片（两张同时在场）',
+      recapCard ? String(recapCard.textContent).slice(0, 60) : 'no card',
+    );
+    /* 三种卡片的位置不许重叠：按内联 left/top + 各自尺寸算 */
+    const rectOf = (el, w, h) => ({
+      left: parseFloat(el.style.left) || 0,
+      top: parseFloat(el.style.top) || 0,
+      width: w,
+      height: h,
+    });
+    const hit = (a, b) =>
+      a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height;
+    if (talkCard && recapCard) {
+      const r1 = rectOf(talkCard, 240, 60);
+      const r2 = rectOf(recapCard, 300, 120);
+      check(!hit(r1, r2), '31 对话卡片和摘要卡片不重叠', JSON.stringify({ talk: r1, recap: r2 }));
+    }
+    T.put({ talkCard: null });
+    await flush(160);
+    check(!T.peek().talkCard, '31 对话卡片能收掉');
   }
 
   /* 挥手/欢呼要慢到看得清，欢呼跑两遍 */

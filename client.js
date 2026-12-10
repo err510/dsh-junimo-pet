@@ -1550,6 +1550,7 @@ window.__ModuleLoader__.load({
         noModels: '没有可用的模型',
         modelHint: '选一个模型，AI 播报会用这个，而不是当前会话的模型',
         stillHint: '停止蹦跳（声音和气泡照常）',
+        doneLine: '回复完成了',
         size: '大小',
         keep: '摘要保留',
         keepCount: '保留条数',
@@ -1576,6 +1577,7 @@ window.__ModuleLoader__.load({
         noModels: 'No models available',
         modelHint: 'Recaps use this model instead of the conversation one',
         stillHint: 'Stop bouncing (sound and bubble keep working)',
+        doneLine: 'Reply finished',
         size: 'Size',
         keep: 'Keep recaps',
         keepCount: 'How many',
@@ -2210,6 +2212,8 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
 .jp-dlg-title{flex:1 1 auto;min-width:0;font-weight:600;color:#5c3a18;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .jp-dlg button{cursor:pointer}
 .jp-dlg-line{white-space:normal;word-break:break-word}
+.jp-dlg-extra{cursor:default;z-index:7;max-width:240px}
+.jp-dlg-extra-done{border-color:#4c7a2a;box-shadow:inset 0 0 0 2px #cfe0a8,3px 3px 0 rgba(24,34,14,.25)}
 .jp-dlg ul{margin:5px 0 0;padding:0;list-style:none}
 .jp-dlg li{margin:1px 0;padding-left:10px;text-indent:-10px}
 .jp-dlg li:before{content:'·';margin-right:4px;color:#8a5a2b}
@@ -2260,7 +2264,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
        以前用 placeNear 的「整块放得下才用」规则：卡片宽 300 而宠物在右边，
        居中摆会超出右边 8px 内缩线 → 四个方向全判失败 → 掉进兜底分支，
        看起来就是「明明还有空隙却突然换位置」。 */
-    function placeCardNear(pet, width, height, gap) {
+    function placeCardNear(pet, width, height, gap, avoid) {
       const vw = window.innerWidth || 1024;
       const vh = window.innerHeight || 768;
       const g = gap == null ? 8 : gap;
@@ -2268,6 +2272,14 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
       const cx = pet.left + pet.width / 2 - width / 2;
       const below = pet.bottom + g;
       const above = pet.top - g - height;
+      /* avoid：宠物被挤开之前的「家」。卡片别摆到那儿，否则宠物永远回不去 */
+      const hits = (top) => {
+        if (!avoid) return false;
+        const left = clampX(cx);
+        return left < avoid.right && avoid.left < left + width && top < avoid.bottom && avoid.top < top + height;
+      };
+      if (below + height <= vh && !hits(below)) return { left: clampX(cx), top: below, side: 'down' };
+      if (above >= 0 && !hits(above)) return { left: clampX(cx), top: above, side: 'up' };
       if (below + height <= vh) return { left: clampX(cx), top: below, side: 'down' };
       if (above >= 0) return { left: clampX(cx), top: above, side: 'up' };
       /* 上下都放不下（屏幕比卡片还矮）：挑空间大的一侧，贴边 */
@@ -2529,6 +2541,46 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
       );
     }
 
+    /* 副卡片：提醒卡片（审批 / 卡住 / 回复完成）和对话卡片（模型写的）。
+       它们不拖不缩放，位置由布局裁决排开：避让摘要卡片、宠物和彼此 */
+    function ExtraCard({ kind, title, line, style, fontPx, refEl, onClose }) {
+      return h(
+        'div',
+        {
+          className: 'jp-dlg jp-dlg-extra jp-dlg-extra-' + (kind || 'alert'),
+          style: Object.assign({ fontSize: fontPx + 'px' }, style),
+          ref: refEl,
+          'data-jp-extra': kind || 'alert',
+          onPointerDown: (event) => event.stopPropagation(),
+        },
+        h(
+          'div',
+          { className: 'jp-dlg-head' },
+          title ? h('div', { className: 'jp-dlg-title' }, title) : null,
+          h(
+            'div',
+            { className: 'jp-dlg-acts' },
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'jp-dlg-x',
+                'data-jp-close': '',
+                'aria-label': '关闭',
+                title: '关闭',
+                onClick: (event) => {
+                  event.stopPropagation();
+                  if (typeof onClose === 'function') onClose();
+                },
+              },
+              null,
+            ),
+          ),
+        ),
+        h('div', { className: 'jp-dlg-body' }, h('div', { className: 'jp-dlg-line' }, line || '')),
+      );
+    }
+
     /* session ids reach the browser in two shapes (bare uuid and
        "session-<uuid>"); ask with the one we have and fall back to the other. */
     function idVariants(sessionId) {
@@ -2786,6 +2838,8 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
     /* 卡片锚点：漫游时摘要卡片冻在这个位置，测试也读它
        （名字带 Probe，别和 Pet 里的 cardAnchor 状态撞上） */
     const cardAnchorProbe = { current: null };
+    /* 宠物组件里定义的「能不能点到」自愈函数，测试钩子要用 */
+    const reachProbe = { current: null };
 
     function createPet(store, getCopy, emoter, playSprite) {
       function Pet() {
@@ -2823,6 +2877,8 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
         const [returning, setReturning] = React.useState(false);
         /* 被卡片挤开之前的位置：卡片缩回去之后要回到这儿 */
         const homePet = React.useRef(null);
+        /* 家的位置：回原位之后仍然有效，用来约束卡片别摆回家上 */
+        const homeSpot = React.useRef(null);
         /* 被布局裁决挪开时给一小段过渡，别硬跳 */
         const [yielding, setYielding] = React.useState(false);
         const yieldTimer = React.useRef(0);
@@ -3057,6 +3113,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           if (!moved && !info.moved) return;
           /* 用户真的拖动宠物了：忘掉「被挤开前的位置」，别再自动归位 */
           homePet.current = null;
+          homeSpot.current = null;
           info.moved = true;
           const cur = store.get().prefs;
           const vw = window.innerWidth || 1024;
@@ -3140,8 +3197,9 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
         };
 
         const rootRef = React.useRef(null);
-        /* 开始漫游前的位置：切到静止时回到这里 */
-        const roamHome = React.useRef(null);
+        /* 副卡片（提醒 / 对话）的位置和 DOM 引用 */
+        const [extraPos, setExtraPos] = React.useState({});
+        const extraRefs = React.useRef({});
         const menuRef = React.useRef(null);
         const pickerRef = React.useRef(null);
         const dlgRef = React.useRef(null);
@@ -3254,14 +3312,18 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           return '';
         };
 
-        /* 提醒卡片（审批 / 卡住 / 表情）永远优先；没有提醒时显示「屏幕上这个会话」的摘要 */
+        /* 三种卡片，各是各的：
+           摘要卡片（recap）要 AI 播报，是主卡片；提醒卡片（alert：审批、卡住、回复完成）
+           不用 AI；对话卡片（talk）是模型通过 junimo_emote 带 note 写的，要 AI。
+           AI 播报关掉时摘要和对话都不出现，提醒照常。 */
+        const aiOn = Boolean(prefs.talk && prefs.aiProvider && prefs.aiModel);
         const alertDlg = state.dialog;
+        const talkDlg = state.talkCard;
         const seatId = state.seatId || latestRecapSession(state.recaps);
         const seatBag = seatId && state.recaps ? state.recaps[seatId] : null;
         const seatRecap = recapEntry(state.recaps, seatId, seatBag ? seatBag.index : 0);
         const dlg =
-          alertDlg ||
-          (seatRecap
+          aiOn && seatRecap
             ? {
                 title: seatRecap.entry.title,
                 line: seatRecap.entry.line,
@@ -3269,11 +3331,18 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                 at: seatRecap.entry.at,
                 kind: 'recap',
               }
-            : null);
+            : null;
         const dlgKind = dlg ? dlg.kind : '';
         /* 摘要卡片翻页时内容变了但卡片还是那张，key 不能跟着内容变，
            否则位置会被重置（表现为「翻页卡片乱跑」） */
-        const dlgKey = dlg ? (dlgKind === 'recap' ? 'recap' : 'at' + (dlg.at || 0)) : 0;
+        const dlgKey = dlg ? 'recap' : 0;
+        /* 副卡片：提醒在前、对话在后，按这个顺序占位置 */
+        /* 有 ttl 的卡片（对话卡片、回复完成卡片）到点自己收掉；
+           审批/卡住那种靠状态变化收掉的卡片不带 ttl，一直留到状态变了为止 */
+        const cardAlive = (card) => Boolean(card) && (!card.ttl || Date.now() - (card.at || 0) < card.ttl);
+        const extras = [];
+        if (cardAlive(alertDlg)) extras.push({ key: 'alert', kind: 'alert', card: alertDlg });
+        if (aiOn && cardAlive(talkDlg)) extras.push({ key: 'talk', kind: 'talk', card: talkDlg });
 
         /* 同一个会话里往回翻之前几轮的摘要 */
         const shiftRecap = (delta) => {
@@ -3291,7 +3360,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           pin(12000);
         };
         const pager =
-          !alertDlg && seatRecap && seatRecap.total > 1
+          Boolean(dlg) && seatRecap && seatRecap.total > 1
             ? {
                 index: seatRecap.index,
                 total: seatRecap.total,
@@ -3321,7 +3390,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
         /* 展开/收起是「这张卡」的状态，不是一次性动作：
            每个会话各记各的，切走再切回来还是原样（误点、看一眼就回来都不丢）。
            只有从没点过的会话才默认收起。 */
-        const dlgCardId = alertDlg ? 'alert' : seatRecap ? 'recap:' + (seatId || '') : '';
+        const dlgCardId = dlg ? 'recap:' + (seatId || '') : '';
         const openMemo = React.useRef({});
         React.useEffect(() => {
           if (!dlgCardId) return;
@@ -3427,28 +3496,43 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           setCardPos(null);
         }, [dlgKey]);
 
-        const roamWas = React.useRef(prefs.roam);
-        React.useEffect(() => {
-          const was = roamWas.current;
-          roamWas.current = prefs.roam;
-          if (!was || prefs.roam) return undefined;
+        /* 停下来：站到摘要卡片旁边（没有卡片就回右下角默认位）。
+           漫游关掉、开静止，用的都是这一套 */
+        const restNearCard = () => {
           const now = store.get();
           const pos = cardPos && cardPos.key === dlgKey ? cardPos : dlgPos;
+          const size = now.prefs.size;
+          let spot = null;
           if (pos) {
             const cw = cardBox.w || 300;
             const ch = cardBox.h || 120;
             const card = { left: pos.left, top: pos.top, width: cw, height: ch, right: pos.left + cw, bottom: pos.top + ch };
             /* 气泡实际是 max(48, size*0.79) 见方，再留 3px 间隙 */
-            const bubbleH = Math.round(Math.max(48, now.prefs.size * 0.79)) + 3;
-            const spot = placePetNearCard(card, now.prefs.size, bubbleH);
-            /* 卡片留在漫游时显示的位置，宠物站到它旁边，两者从此当一个整体 */
+            const bubbleH = Math.round(Math.max(48, size * 0.79)) + 3;
+            spot = placePetNearCard(card, size, bubbleH);
+            /* 卡片留在原处，宠物站到它旁边，两者从此当一个整体 */
             setCardPos({ key: dlgKey, left: pos.left, top: pos.top });
-            const next = Object.assign({}, now.prefs, { x: spot.x, y: spot.y });
-            setReturning(true);
-            store.set({ prefs: next });
-            savePrefs(next);
-            window.setTimeout(() => setReturning(false), 820);
+          } else {
+            const vw = window.innerWidth || 1024;
+            const vh = window.innerHeight || 768;
+            spot = { x: Math.max(0, vw - size - 26), y: Math.max(0, vh - size - 30) };
           }
+          if (!spot) return;
+          /* 位置是我们自己摆的：别再拿「被挤开前的家」把宠物拽回去 */
+          if (homePet) homePet.current = null;
+          const next = Object.assign({}, now.prefs, { x: spot.x, y: spot.y });
+          setReturning(true);
+          store.set({ prefs: next });
+          savePrefs(next);
+          window.setTimeout(() => setReturning(false), 820);
+        };
+
+        const roamWas = React.useRef(prefs.roam);
+        React.useEffect(() => {
+          const was = roamWas.current;
+          roamWas.current = prefs.roam;
+          if (!was || prefs.roam) return undefined;
+          restNearCard();
           if (typeof playSprite === 'function') playSprite('hop', false);
           return undefined;
         }, [prefs.roam]);
@@ -3487,15 +3571,21 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           const h = (box && box.height) || card.offsetHeight || 120;
           const live = petRect();
           if (!live) return;
+          /* 宠物正等着回原位（被卡片挤开过）时卡片别动，
+             否则「卡片跟着宠物走 + 宠物回原位」互相顶，谁都回不去 */
+          if (homePet.current && !dragging) return;
           /* 提醒卡片跟着宠物走；漫游时摘要卡片不跟：位置在卡片出现时冻住，
              否则宠物一边走卡片一边飘，根本没法读 */
-          const follows = dlgKind === 'alert' || !prefs.roam;
+          /* 摘要卡片只在漫游关着时跟着宠物走；漫游时位置冻住，否则边读边飘 */
+          const follows = !prefs.roam;
           if (!follows && !roamAnchor.current) roamAnchor.current = live;
           if (follows) roamAnchor.current = null;
           const anchor = follows || !roamAnchor.current ? live : roamAnchor.current;
           cardAnchorProbe.current = anchor;
           setCardBox((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
-          const pos = placeCardNear(anchor, w, h);
+          /* 卡片别摆到宠物被挤开前的「家」上，否则它永远回不去 */
+          const homeBox = homeSpot.current;
+          const pos = placeCardNear(anchor, w, h, 8, homeBox);
 
           /* 位置没变就别 setState：dlg 每次渲染都是新对象，会把这个 effect
              重新叫起来，白白多渲染一轮 */
@@ -3503,6 +3593,83 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
             prev && prev.left === pos.left && prev.top === pos.top && prev.side === pos.side ? prev : pos,
           );
         }, [dlgKey, dlgKind, size, dlgOpen, tick, prefs.x, prefs.y, prefs.roam, cardSize.w, cardSize.h]);
+
+        /* 副卡片布局：提醒卡片和对话卡片避让摘要卡片，彼此也不许重叠 */
+        React.useLayoutEffect(() => {
+          if (!extras.length) {
+            setExtraPos((prev) => (Object.keys(prev).length ? {} : prev));
+            return;
+          }
+          const pet = petRect();
+          const vw = window.innerWidth || 1024;
+          const vh = window.innerHeight || 768;
+          const gap = 6;
+          const occupied = [];
+          const recapBox = dlg ? cardBoxNow() : null;
+          if (recapBox) occupied.push(recapBox);
+          if (pet) {
+            occupied.push({
+              left: pet.left,
+              top: pet.top,
+              width: pet.width,
+              height: pet.height,
+              right: pet.left + pet.width,
+              bottom: pet.top + pet.height,
+            });
+          }
+          const next = {};
+          extras.forEach((ex) => {
+            const el = extraRefs.current[ex.key];
+            const box = el && typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect() : null;
+            const w = (box && box.width) || (el && el.offsetWidth) || 240;
+            const h = (box && box.height) || (el && el.offsetHeight) || 60;
+            const cands = [];
+            if (recapBox) {
+              cands.push([recapBox.left, recapBox.bottom + gap]);
+              cands.push([recapBox.left, recapBox.top - gap - h]);
+              cands.push([recapBox.right + gap, recapBox.top]);
+              cands.push([recapBox.left - gap - w, recapBox.top]);
+            }
+            if (pet) {
+              const cx = pet.left + pet.width / 2 - w / 2;
+              cands.push([cx, pet.top + pet.height + gap]);
+              cands.push([cx, pet.top - gap - h]);
+              cands.push([pet.left + pet.width + gap, pet.top]);
+              cands.push([pet.left - gap - w, pet.top]);
+            }
+            cands.push([8, 8]);
+            let spot = null;
+            for (let i = 0; i < cands.length; i += 1) {
+              const left = Math.round(clampIn(cands[i][0], 0, Math.max(0, vw - w)));
+              const top = Math.round(clampIn(cands[i][1], 0, Math.max(0, vh - h)));
+              const rect = { left, top, width: w, height: h, right: left + w, bottom: top + h };
+              if (occupied.every((other) => !overlaps(rect, other))) {
+                spot = { left, top };
+                occupied.push(rect);
+                break;
+              }
+            }
+            if (!spot) {
+              /* 实在没地方：沿摘要卡片往下摞，宁可压宠物也不压摘要卡片 */
+              const base = recapBox ? recapBox.bottom + gap : 8;
+              const left = Math.round(clampIn(recapBox ? recapBox.left : 8, 0, Math.max(0, vw - w)));
+              const top = Math.round(clampIn(base + occupied.length * 8, 0, Math.max(0, vh - h)));
+              spot = { left, top };
+              occupied.push({ left, top, width: w, height: h, right: left + w, bottom: top + h });
+            }
+            next[ex.key] = spot;
+          });
+          setExtraPos((prev) => {
+            const keys = Object.keys(next);
+            if (keys.length !== Object.keys(prev).length) return next;
+            for (let i = 0; i < keys.length; i += 1) {
+              const a = prev[keys[i]];
+              const b = next[keys[i]];
+              if (!a || a.left !== b.left || a.top !== b.top) return next;
+            }
+            return prev;
+          });
+        });
 
         /* 每次渲染后都量一次卡片尺寸：高度可能因为折叠、翻页换内容、字体加载而变，
            不依赖「谁触发了变化」。值没变时 setCardBox 返回原对象，不会自激。 */
@@ -3610,7 +3777,10 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
               const moved = pushOut(pet, card, ['down', 'up', 'left', 'right']);
               if (moved && (moved.left !== now.x || moved.top !== now.y)) {
                 /* 漫游时宠物自己在走，不用记原位 */
-                if (!homePet.current && !now.roam) homePet.current = { x: now.x, y: now.y };
+                if (!homePet.current && !now.roam) {
+                  homePet.current = { x: now.x, y: now.y };
+                  homeSpot.current = boxOf(now.x, now.y, now.size);
+                }
                 yieldFlash();
                 patchPrefs({ x: moved.left, y: moved.top }, false);
                 return;
@@ -3670,6 +3840,31 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
         };
         const boxOf = (x, y, size) => ({ left: x, top: y, width: size, height: size, right: x + size, bottom: y + size });
         const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+
+        /* called whenever fresh staleness numbers arrive */
+        /* 拖完检查一下宠物中心点是不是还能被点到：被别的元素盖住就往下挪，
+           直到露出来为止（桌面壳的窗口顶栏拖动区是主要嫌疑） */
+        const ensureReachable = () => {
+          if (typeof document.elementFromPoint !== 'function') return;
+          let changed = false;
+          for (let i = 0; i < 8; i += 1) {
+            const prefs = store.get().prefs;
+            if (prefs.x == null || prefs.y == null) break;
+            const hit = document.elementFromPoint(prefs.x + prefs.size / 2, prefs.y + prefs.size / 2);
+            if (!hit) break;
+            const mine = hit.closest && hit.closest('.jp-pet, .jp-dlg, .jp-note, .jp-menu');
+            if (mine) break;
+            const maxY = Math.max(0, window.innerHeight - prefs.size - 4);
+            if (prefs.y >= maxY) break;
+            const next = Object.assign({}, prefs, { y: Math.min(maxY, prefs.y + 40) });
+            savePrefs(next);
+            store.set({ prefs: next });
+            changed = true;
+          }
+          return changed;
+        };
+        reachProbe.current = ensureReachable;
+
         const clampIn = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
         /* 把宽高为 w×h 的浮层放在指针处，放不下就朝反方向展开 */
         const placeAt = (pt, w, h) => {
@@ -3903,6 +4098,25 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                   : { position: 'fixed', left: '8px', top: '8px', visibility: 'hidden' },
               })
             : null,
+          extras.map((ex) =>
+            h(ExtraCard, {
+              key: ex.key,
+              kind: ex.kind,
+              title: ex.card.title || '',
+              line: ex.card.line || '',
+              fontPx: Math.max(11, Math.round(size * 0.15)),
+              refEl: (el) => {
+                if (el) extraRefs.current[ex.key] = el;
+              },
+              style: extraPos[ex.key]
+                ? { position: 'fixed', left: extraPos[ex.key].left + 'px', top: extraPos[ex.key].top + 'px' }
+                : { position: 'fixed', left: '-9999px', top: '-9999px' },
+              onClose: () => {
+                if (ex.kind === 'talk') store.set({ talkCard: null });
+                else store.set({ dialog: null });
+              },
+            }),
+          ),
           menuOpen
             ? h(
                 'div',
@@ -3988,11 +4202,10 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                       const on = !store.get().prefs.still;
                       patchPrefs({ still: on });
                       if (!on) return;
-                      /* 静止 = 站定：回到开始漫游前的位置，正面、手脚收起来的那一帧 */
-                      const home = roamHome.current;
-                      roamHome.current = null;
-                      if (home) patchPrefs({ x: home.x, y: home.y });
+                      /* 静止 = 站定：和漫游关掉时一样，回到卡片旁边（没卡片回右下角），
+                         动作换成正面、手脚收起来的那一帧 */
                       store.set({ sprite: { name: 'hop', mirror: false, seq: Date.now() } });
+                      restNearCard();
                     },
                   },
                   h('span', null, copy.still),
@@ -4007,13 +4220,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                         role: 'menuitemcheckbox',
                         'aria-checked': prefs.roam ? 'true' : 'false',
                         title: copy.roamHint,
-                        onClick: () => {
-                          const now = store.get().prefs;
-                          const on = !now.roam;
-                          /* 记下原位：之后开静止要回到这里 */
-                          if (on && now.x != null && now.y != null) roamHome.current = { x: now.x, y: now.y };
-                          patchPrefs({ roam: on });
-                        },
+                        onClick: () => patchPrefs({ roam: !store.get().prefs.roam }),
                       },
                       h('span', null, copy.roam),
                       h('span', { className: 'jp-menu-value' }, prefs.roam ? copy.on : copy.off),
@@ -5468,6 +5675,8 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         pending: 0,
         running: 0,
         dialog: null,
+        /* 对话卡片：模型通过 junimo_emote 带 note 写进来的内容，和提醒卡片分开存 */
+        talkCard: null,
         recaps: loadRecaps(prefs.keep, prefs.keepCount),
         seatId: null,
         pinnedUntil: 0,
@@ -5716,6 +5925,12 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
             store.set({ pose: 'happy' });
             if (typeof playSprite === 'function') playSprite('cheer');
             if (!store.get().prefs.muted) Voice.play('done');
+            /* 回复完成：一张提醒卡片「会话名 / 回复完成了」。提醒卡片不用 AI，永远出现 */
+            const doneId = payload && payload.id;
+            const doneName = doneId
+              ? label(() => (watcher && watcher.labelOf ? watcher.labelOf(doneId) : ''))
+              : '';
+            showAlertCard(doneName, getCopy().doneLine, 'done');
             /* 三个条件缺一不可：开关打开、provider 和 model 都选了。
                少任何一个都不发请求，避免"关了播报却还在烧 token" */
             const prefsNow = store.get().prefs;
@@ -5740,12 +5955,15 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
                 ? label(() => (watcher && watcher.labelOf ? watcher.labelOf(item.sessionId) : ''))
                 : '';
               const at = Date.now();
-              store.set({ dialog: { title: who, line: String(item.note), points: [], at, kind: 'emote' } });
-              /* 备注是临时说的：12 秒后自己收掉，别一直挡着摘要卡片 */
+              /* 对话卡片：模型要说话时才出现（插件测试、用户明确要求），
+                 和提醒卡片是两种卡片，各占各的位置 */
+              store.set({
+                talkCard: { title: who, line: String(item.note), points: [], at, ttl: 12000, kind: 'talk' },
+              });
               window.clearTimeout(emoteCardTimer);
               emoteCardTimer = window.setTimeout(() => {
                 const cur = store.get();
-                if (cur.dialog && cur.dialog.at === at && cur.dialog.kind === 'emote') store.set({ dialog: null });
+                if (cur.talkCard && cur.talkCard.at === at) store.set({ talkCard: null });
               }, 12000);
             }
           }).then((seq) => {
@@ -5787,7 +6005,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
           alertKind = kind || '';
           /* 摘要卡片不再是「一张卡」而是按会话派生出来的，所以提醒消失后不用还原任何东西：
              提醒一撤，当前会话的摘要自己就回来了 */
-          store.set({ dialog: { title: title || '', line, points: [], at: alertCard, kind: 'alert' } });
+          store.set({ dialog: { title: title || '', line, points: [], at: alertCard, ttl: kind === 'done' ? 9000 : 0, kind: kind || 'alert' } });
           pinCard(12000);
         }
 
@@ -5796,9 +6014,8 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
            card simply goes away. */
         function clearAlertCard() {
           const current = store.get();
-          /* 表情备注（junimo_emote 带 note）也是一张临时卡：它没有 alertCard 编号，
-             但同样必须能收掉，否则它会一直盖住摘要卡片 */
-          const mine = current.dialog && (current.dialog.at === alertCard || current.dialog.kind === 'emote');
+          /* 只收提醒卡片；对话卡片有自己的 TTL，互不干扰 */
+          const mine = current.dialog && current.dialog.at === alertCard;
           alertCard = 0;
           alertKind = '';
           if (!mine) return;
@@ -5830,29 +6047,6 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
             return [];
           }
         }
-
-        /* called whenever fresh staleness numbers arrive */
-        /* 拖完检查一下宠物中心点是不是还能被点到：被别的元素盖住就往下挪，
-           直到露出来为止（桌面壳的窗口顶栏拖动区是主要嫌疑） */
-        const ensureReachable = () => {
-          if (typeof document.elementFromPoint !== 'function') return;
-          let changed = false;
-          for (let i = 0; i < 8; i += 1) {
-            const prefs = store.get().prefs;
-            if (prefs.x == null || prefs.y == null) break;
-            const hit = document.elementFromPoint(prefs.x + prefs.size / 2, prefs.y + prefs.size / 2);
-            if (!hit) break;
-            const mine = hit.closest && hit.closest('.jp-pet, .jp-dlg, .jp-note, .jp-menu');
-            if (mine) break;
-            const maxY = Math.max(0, window.innerHeight - prefs.size - 4);
-            if (prefs.y >= maxY) break;
-            const next = Object.assign({}, prefs, { y: Math.min(maxY, prefs.y + 40) });
-            savePrefs(next);
-            store.set({ prefs: next });
-            changed = true;
-          }
-          return changed;
-        };
 
         function stallTick() {
           const current = store.get();
@@ -5891,7 +6085,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
               const now = store.get();
               store.set({ recaps: pushRecap(now.recaps, String(id), entry, now.prefs.keep, now.prefs.keepCount) });
             },
-            reach: ensureReachable,
+            reach: () => (reachProbe.current ? reachProbe.current() : false),
             placeCard: (pet, w, h) => placeCardNear(pet, w, h),
             loadStoredRecaps: () => loadRecaps(store.get().prefs.keep, store.get().prefs.keepCount),
             cardAnchor: () =>

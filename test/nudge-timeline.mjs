@@ -179,7 +179,19 @@ async function boot(prefs) {
   };
   const snapState = () => (sandbox.__junimoTestHooks ? sandbox.__junimoTestHooks.peek() : (liveStore ? liveStore.getSnapshot() : null));
   const card = () => {
-    const nodes = walk(registered[0].Component());
+    /* 卡片可能是函数组件（副卡片 ExtraCard），要展开成宿主节点再找 */
+    const flat = [];
+    const visit = (n) => {
+      if (!n) return;
+      if (Array.isArray(n)) { n.forEach(visit); return; }
+      if (typeof n !== 'object') return;
+      if (typeof n.type === 'function') { visit(n.type(n.props)); return; }
+      flat.push(n);
+      if (n.kids) visit(n.kids);
+      if (n.props && n.props.children) visit(n.props.children);
+    };
+    visit(registered[0].Component());
+    const nodes = flat;
     const box = nodes.find((n) => n.props && n.props.className && String(n.props.className).indexOf('jp-dlg') === 0);
     if (!box) return null;
     const inner = (n, out = []) => {
@@ -325,8 +337,16 @@ const check = (name, cond, detail) => { console.log((cond ? 'PASS  ' : 'FAIL  ')
   /* the process moves on: a reply lands */
   app.status.set(new Map([['s1', { running: false, completionUnread: true }]]));
   await advance(1500);
+  /* 审批卡收起，换成「回复完成了」提醒卡（m18814 ⑤） */
   const cardB = app.card();
-  check('流程继续后对话框自己收起', cardB === null || cardB.hidden, cardB ? JSON.stringify(cardB) : 'no card');
+  check(
+    Boolean(cardB) && String(cardB.line).includes('回复完成了'),
+    '审批撤掉后显示「回复完成了」提醒卡',
+    cardB ? JSON.stringify(cardB) : 'no card',
+  );
+  check(cardB && String(cardB.title).includes('祝尼魔插件'), '回复完成卡片带会话名', cardB && cardB.title);
+  /* 回复完成本身会啾一声（done），先让它落地再清空计数 */
+  await advance(200);
   app.plays.length = 0;
   await advance(60000);
   check('90 秒内不重复催', callsOf(app).length === 0, 'calls=' + callsOf(app).length);
