@@ -2142,7 +2142,7 @@ await flush();
     const first = T.roamIdle('down', () => 0);
     check(first === true, '31 掷中了就站住做个动作');
     check(
-      ['stretch', 'cheer'].includes(T.peek().sprite && T.peek().sprite.name),
+      ['idleStretch', 'idleCheer'].includes(T.peek().sprite && T.peek().sprite.name),
       '31 用的是官方动作（伸懒腰 / 欢呼）',
       JSON.stringify(T.peek().sprite),
     );
@@ -2152,7 +2152,7 @@ await flush();
     T.roamIdleReset();
     let pick = 0;
     const seq = () => (pick++ === 0 ? 0.1 : 0.9);
-    check(T.roamIdle('left', seq) === true && T.peek().sprite.name === 'cheer', '31 两种动作都会用', JSON.stringify(T.peek().sprite));
+    check(T.roamIdle('left', seq) === true && T.peek().sprite.name === 'idleCheer', '31 两种动作都会用', JSON.stringify(T.peek().sprite));
     check(T.peek().sprite.mirror === true, '31 朝左时动作镜像');
     T.roamIdleReset();
   }
@@ -2165,7 +2165,7 @@ await flush();
     let pick = 0;
     const toCheer = () => (pick++ === 0 ? 0.1 : 0.9);
     const fired = T.roamIdle('down', toCheer);   /* 0.1 掷中，0.9 选欢呼（约 2.7 秒） */
-    check(fired === true && T.peek().sprite.name === 'cheer', '31 漫游中会站住欢呼一下', JSON.stringify(T.peek().sprite));
+    check(fired === true && T.peek().sprite.name === 'idleCheer', '31 漫游中会站住欢呼一下（不带星星）', JSON.stringify(T.peek().sprite));
     const pause = T.roamIdlePause();
     check(pause >= 1200, '31 做动作的这段时间算作「站住」（够跨过一拍漫游）', String(pause));
     const held = { x: T.peek().prefs.x, y: T.peek().prefs.y };

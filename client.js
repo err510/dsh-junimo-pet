@@ -916,9 +916,13 @@ window.__ModuleLoader__.load({
       wave: { frames: SHEET.wave, ms: 150 },
       cheer: { frames: SHEET.cheer, ms: 170, loops: 2 },
       stretch: { frames: SHEET.stretch, ms: 170 },
+      /* 漫游里「站住做动作」用的一套：更慢、多跑几遍，一闪就没了看不出来；
+         欢呼故意用不带星星的那个名字，星星只跟着回合结束的 cheer 走 */
+      idleStretch: { frames: SHEET.stretch, ms: 200, loops: 3 },
+      idleCheer: { frames: SHEET.cheer, ms: 210, loops: 3 },
       star: { frames: SHEET.star, ms: STAR_MS },
     };
-    const ONE_SHOT = { wave: true, cheer: true, stretch: true };
+    const ONE_SHOT = { wave: true, cheer: true, stretch: true, idleStretch: true, idleCheer: true };
     /* 漫游途中偶尔插一个官方动作（伸懒腰 / 欢呼）：别太频繁，40 秒内最多一次，
        而且只在没朝上走的时候——朝上是背对观众的，做动作看不见 */
     const ROAM_IDLE_GAP_MS = 40_000;
@@ -3089,7 +3093,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           if (dir === 'up') return false;
           if (Date.now() - roamIdleAt.current < ROAM_IDLE_GAP_MS) return false;
           if (roll() >= ROAM_IDLE_CHANCE) return false;
-          const name = roll() < 0.5 ? 'stretch' : 'cheer';
+          const name = roll() < 0.5 ? 'idleStretch' : 'idleCheer';
           const spec = ANIM_SETS[name] || { frames: ['x'], ms: FRAME_MS, loops: 1 };
           roamIdleAt.current = Date.now();
           roamPauseUntil.current = Date.now() + spec.frames.length * spec.ms * (spec.loops || 1) + FRAME_MS;
