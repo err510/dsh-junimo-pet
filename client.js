@@ -954,7 +954,9 @@ window.__ModuleLoader__.load({
        the atlas' own eight-frame rotation, played above the sprite. */
     function StarRing({ frame, size }) {
       const pixels = spritePixels('star', frame);
-      const box = Math.max(16, Math.round(size * 0.62));
+      /* 边长取 16 的整数倍：每颗图集像素正好落成 k×k 个屏幕像素。
+         不然 60px / 16 = 3.75，crispEdges 强行取整，最上面那行会被抹掉一半 */
+      const box = Math.max(32, Math.round((size * 0.62) / 16) * 16);
       return h(
         'svg',
         {
@@ -969,8 +971,8 @@ window.__ModuleLoader__.load({
         pixels.map((p, i) =>
           h('rect', {
             key: i,
-            width: 1.02,
-            height: 1.02,
+            width: 1,
+            height: 1,
             x: p.x,
             y: p.y,
             fill: STAR_COLORS[p.c] || '#ffe100',
