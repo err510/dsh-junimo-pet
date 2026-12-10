@@ -48,173 +48,6 @@ window.__ModuleLoader__.load({
        8-frame hop cycle a Junimo bounces through). The art is a grey mask that
        the game tints, so one set of pixels gives every colour: N outline,
        L body, M shade, W eye white, p blush. */
-    const FRAMES = [
-      [
-        '................',
-        '........L.......',
-        '........N.......',
-        '.....NNNNNN.....',
-        '....NWWLNWWN....',
-        '...NWLMNNMLWN...',
-        '..NMWLMMMMLWMN..',
-        '..NMLWWWWWWLMN..',
-        '..NLLLLLLLLLLN..',
-        'N.NLLLLLLLLLLN.N',
-        '.NNLLLLLLLLLLNN.',
-        '..NLLNLLLLNLLN..',
-        '..NMpWLLLLWpMN..',
-        '...NMLLLLLLMN...',
-        '....NNNNNNNN....',
-        '...NN......NN...',
-      ],
-      [
-        '................',
-        '................',
-        '.........L......',
-        '........N.......',
-        '.....NNNNNN.....',
-        '....NWWLNWWN....',
-        '...NWLMNNMLWN...',
-        '..NMWLMMMMLWMN..',
-        '..NMLWWWWWWLMN..',
-        '..NLLLLLLLLLLN..',
-        'N.NLLLLLLLLLLN.N',
-        '.NNLLLLLLLLLLNN.',
-        '..NLLLLLLLLLLN..',
-        '..NMLNLLLLNLMN..',
-        '...NpWLLLLWpN...',
-        '...NNNNNNNNNN...',
-      ],
-      [
-        '................',
-        '................',
-        '................',
-        '........L.......',
-        '........N.......',
-        '.....NNNNNN.....',
-        '....NWWLNWWN....',
-        '...NWLMNNMLWN...',
-        '..NMWLMMMMLWMN..',
-        '..NMLWWWWWWLMN..',
-        'N.NLLLLLLLLLLN.N',
-        'NNMLLLLLLLLLLMNN',
-        '.NMLLNLLLLNLLMN.',
-        '.NMLpWLLLLWpLMN.',
-        '..NLLLLLLLLLLN..',
-        '...NNNNNNNNNN...',
-      ],
-      [
-        '................',
-        '.........L......',
-        '........N.......',
-        '.....NNNNNN.....',
-        '....NWWLNWWN....',
-        '...NWLMNNMLWN...',
-        '..NMWLMMMMLWMN..',
-        '..NMLWWWWWWLMN..',
-        '..NLLLLLLLLLLN..',
-        '..NLLLLLLLLLLN..',
-        'NNNLLLLLLLLLLNNN',
-        '..NLLNLLLLNLLN..',
-        '..NMpWLLLLWpMN..',
-        '...NMLLLLLLMN...',
-        '....NNNNNNNN....',
-        '...NN......NN...',
-      ],
-      [
-        '................',
-        '.........NL.....',
-        '.....NNNNNN.....',
-        '....NWWLNWWN....',
-        '...NWLMNNMLWN...',
-        '...NWLMMMMLWN...',
-        '..NMLWWWWWWLMN..',
-        '..NMLLLLLLLLMN..',
-        '..NLLLLLLLLLLN..',
-        '.NNLLNLLLLNLLNN.',
-        'N.NMpWLLLLWpMN.N',
-        '...NLLLLLLLLN...',
-        '...NMLLLLLLMN...',
-        '....NNNNNNNN....',
-        '....N......N....',
-        '...N........N...',
-      ],
-      [
-        '................',
-        '.....NNNNNNL....',
-        '....NWWLNWWN....',
-        '...NWLMNNMLWN...',
-        '...NWLMMMMLWN...',
-        '...NLWWWWWWLN...',
-        '..NMLLLLLLLLMN..',
-        '..NMLLLLLLLLMN..',
-        '.NNMLNLLLLNLMNN.',
-        'N.NMpWLLLLWpMN.N',
-        '...NLLLLLLLLN...',
-        '...NMLLLLLLMN...',
-        '....NMLLLLMN....',
-        '....NNNNNNNN....',
-        '...NN......NN...',
-        '................',
-      ],
-      [
-        '.........NL.....',
-        '.....NNNNNN.....',
-        '....NWWLNWWN....',
-        '...NWLMNNMLWN...',
-        '...NWLMMMMLWN...',
-        '..NMLWWWWWWLMN..',
-        '..NMLLLLLLLLMN..',
-        '..NLLLLLLLLLLN..',
-        'NNNLLLLLLLLLLNNN',
-        '..NMLNLLLLNLMN..',
-        '...NpWLLLLWpN...',
-        '...NMLLLLLLMN...',
-        '....NNNNNNNN....',
-        '...NN......NN...',
-        '................',
-        '................',
-      ],
-      [
-        '.........L......',
-        '........N.......',
-        '.....NNNNNN.....',
-        '....NWWLNWWN....',
-        '...NWLMNNMLWN...',
-        '..NMWLMMMMLWMN..',
-        '..NMLWWWWWWLMN..',
-        '..NLLLLLLLLLLN..',
-        'N.NLLLLLLLLLLN.N',
-        '.NNLLLLLLLLLLNN.',
-        '..NLLNLLLLNLLN..',
-        '..NMpWLLLLWpMN..',
-        '...NMLLLLLLMN...',
-        '....NNNNNNNN....',
-        '....N......N....',
-        '...N........N...',
-      ],
-      /* 8: holding still — the arms and legs taken away */
-      /* 9-12: stretch — arms up, body pulled tall, then settles
-         (transcribed from the game's own stretch animation) */
-      [
-        '................',
-        '................',
-        '........L.......',
-        '........N.......',
-        '.....NNNNNN.....',
-        '....NWWLNWWN....',
-        '...NWLMNNMLWN...',
-        '..NMWLMMMMLWMN..',
-        '..NMLWWWWWWLMN..',
-        '..NLLLLLLLLLLN..',
-        '..NLLLLLLLLLLN..',
-        '..NLLLLLLLLLLN..',
-        '..NLLNLLLLNLLN..',
-        '..NMpWLLLLWpMN..',
-        '...NLLLLLLLLN...',
-        '...NNNNNNNNNN...',
-      ],
-    ];
 
     /* The mask is tinted per colour, the same way the game colours its
        Junimos — the shading comes from the sheet, only the hue moves. */
@@ -441,6 +274,24 @@ window.__ModuleLoader__.load({
           '....N......N....',
           '...N........N...',
         ],
+      [
+        '................',
+        '................',
+        '........L.......',
+        '........N.......',
+        '.....NNNNNN.....',
+        '....NWWLNWWN....',
+        '...NWLMNNMLWN...',
+        '..NMWLMMMMLWMN..',
+        '..NMLWWWWWWLMN..',
+        '..NLLLLLLLLLLN..',
+        '..NLLLLLLLLLLN..',
+        '..NLLLLLLLLLLN..',
+        '..NLLNLLLLNLLN..',
+        '..NMpWLLLLWpMN..',
+        '...NLLLLLLLLN...',
+        '...NNNNNNNNNN...',
+      ],
       ],
       backhop: [
         /* 32 */ [
@@ -1016,19 +867,6 @@ window.__ModuleLoader__.load({
       return PALETTE_OF[id] || PALETTE_OF.green;
     }
 
-    /* [{x, y, c}] with c = palette key, resolved at render time */
-    const FRAME_PIXELS = FRAMES.map((rows) => {
-      const pixels = [];
-      for (let y = 0; y < rows.length; y += 1) {
-        const row = rows[y];
-        for (let x = 0; x < row.length; x += 1) {
-          const ch = row[x];
-          if (ch === '.' || ch === undefined) continue;
-          pixels.push({ x, y, c: ch });
-        }
-      }
-      return pixels;
-    });
 
     /* ------------------------------------------------------------------ *
      * 1a. Animation: the game's own frame sets, 95ms a frame
@@ -6062,6 +5900,10 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
             askRecap: (id, title) => {
               const p = store.get().prefs;
               return typeof startRecap === 'function' ? startRecap(id, title, p.aiProvider, p.aiModel) : null;
+            },
+            framePixels: (name, frame) => {
+              const set = ANIM_PIXELS[name];
+              return set && set[frame] ? set[frame].length : -1;
             },
             animSpec: (name) => {
               const spec = ANIM_SETS[name];

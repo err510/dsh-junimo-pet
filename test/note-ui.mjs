@@ -1869,6 +1869,17 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
     await flush(80);
   }
 
+  /* 静止那一帧必须真的存在：hop 有 9 帧（0-7 跳跃 + 8 站定），
+     以前 hop 只有 8 帧，setFrame(8) 被夹到第 7 帧，静止时反而露出手脚 */
+  {
+    const hop = T.animSpec('hop');
+    check(Boolean(hop) && hop.frames === 9, '31 hop 有 9 帧（含站定帧）', JSON.stringify(hop));
+    const stillPx = T.framePixels('hop', 8);
+    const lastPx = T.framePixels('hop', 7);
+    check(stillPx > 0, '31 站定帧有像素', String(stillPx));
+    check(stillPx !== lastPx, '31 站定帧不是跳跃帧的替身', JSON.stringify({ still: stillPx, hop7: lastPx }));
+  }
+
   /* 官方 stretch：空闲时偶尔伸个懒腰 */
   {
     const spec = T.animSpec('stretch');
