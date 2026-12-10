@@ -3605,11 +3605,13 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           if (saved.cardLeft == null || saved.cardTop == null) return;
           const vw = window.innerWidth || 1024;
           const vh = window.innerHeight || 768;
-          const w = cardBox.w || 300;
-          const h = cardBox.h || 120;
+          /* 这时候卡片还没量过尺寸：拿默认宽度去夹会把贴右边缘的卡片往左推，
+             所以量不到就原样恢复，等 resolveLayout 用真实尺寸再夹 */
+          const w = cardBox.w;
+          const h = cardBox.h;
           const spot = {
-            left: Math.round(clampIn(saved.cardLeft, 0, Math.max(0, vw - w))),
-            top: Math.round(clampIn(saved.cardTop, 0, Math.max(0, vh - h))),
+            left: w ? Math.round(clampIn(saved.cardLeft, 0, Math.max(0, vw - w))) : Math.round(saved.cardLeft),
+            top: h ? Math.round(clampIn(saved.cardTop, 0, Math.max(0, vh - h))) : Math.round(saved.cardTop),
           };
           setCardPos({ left: spot.left, top: spot.top });
           restNearCard(spot);
@@ -3940,11 +3942,15 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
         /* 按实测尺寸夹进视口：展开变高之后位置可能已经越界 */
         const clampCard = (pos) => {
           if (!pos) return null;
-          const cw = cardBox.w || 300;
-          const ch = cardBox.h || 120;
+          /* 还没量到真实尺寸时别夹：默认宽度会把贴右边缘的卡片往左推，
+             等 resolveLayout 拿到真实尺寸再夹 */
+          const cw = cardBox.w;
+          const ch = cardBox.h;
+          const vw = window.innerWidth || 1024;
+          const vh = window.innerHeight || 768;
           return {
-            left: Math.min(Math.max(0, pos.left), Math.max(0, (window.innerWidth || 1024) - cw)),
-            top: Math.min(Math.max(0, pos.top), Math.max(0, (window.innerHeight || 768) - ch)),
+            left: cw ? Math.min(Math.max(0, pos.left), Math.max(0, vw - cw)) : Math.max(0, pos.left),
+            top: ch ? Math.min(Math.max(0, pos.top), Math.max(0, vh - ch)) : Math.max(0, pos.top),
           };
         };
         /* 宠物 + 卡片当作一个整体时的可动范围：两边都得留在屏幕里 */
