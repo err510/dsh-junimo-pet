@@ -337,11 +337,11 @@ const check = (name, cond, detail) => { console.log((cond ? 'PASS  ' : 'FAIL  ')
   /* the process moves on: a reply lands */
   app.status.set(new Map([['s1', { running: false, completionUnread: true }]]));
   await advance(1500);
-  /* 审批卡收起，换成「回复完成了」提醒卡（m18814 ⑤） */
+  /* 审批卡收起，换成「对话回复结束了!」提醒卡（m18814 ⑤） */
   const cardB = app.card();
   check(
-    '审批撤掉后显示「回复完成了」提醒卡',
-    Boolean(cardB) && String(cardB.line).includes('回复完成了'),
+    '审批撤掉后显示「对话回复结束了!」提醒卡',
+    Boolean(cardB) && String(cardB.line).includes('对话回复结束了!'),
     cardB ? JSON.stringify(cardB) : 'no card',
   );
   check('回复完成卡片带会话名', Boolean(cardB) && String(cardB.title).includes('祝尼魔插件'), cardB && cardB.title);

@@ -1559,7 +1559,7 @@ window.__ModuleLoader__.load({
         noModels: '没有可用的模型',
         modelHint: '选一个模型，AI 播报会用这个，而不是当前会话的模型',
         stillHint: '停止蹦跳（声音和气泡照常）',
-        doneLine: '回复完成了',
+        doneLine: '对话回复结束了!',
         talkTitle: '祝尼魔:',
         size: '大小',
         keep: '摘要保留',
@@ -1587,7 +1587,7 @@ window.__ModuleLoader__.load({
         noModels: 'No models available',
         modelHint: 'Recaps use this model instead of the conversation one',
         stillHint: 'Stop bouncing (sound and bubble keep working)',
-        doneLine: 'Reply finished',
+        doneLine: 'Reply finished!',
         talkTitle: 'Junimo:',
         size: 'Size',
         keep: 'Keep recaps',
@@ -2060,9 +2060,9 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
 .jp-root.jp-yield .jp-dlg{transition:left .18s ease-out,top .18s ease-out}
 .jp-dlg.jp-dlg-moving{transition:left .76s linear,top .76s linear}
 .jp-body{position:relative;display:block;line-height:0}
-.jp-star{position:absolute;left:50%;bottom:calc(100% - 7px);transform:translateX(-50%);pointer-events:none;filter:drop-shadow(1px 1px 0 rgba(24,34,14,.22));animation:jp-star-in .18s steps(2,end)}
+.jp-star{position:absolute;left:50%;bottom:calc(100% - 7px);transform:translateX(-50%);pointer-events:none;overflow:visible;filter:drop-shadow(1px 1px 0 rgba(24,34,14,.22));animation:jp-star-in .18s steps(2,end)}
 @keyframes jp-star-in{0%{opacity:0;transform:translateX(-50%) scale(.6)}100%{opacity:1;transform:translateX(-50%) scale(1)}}
-.jp-pet{position:relative;display:block;padding:0;margin:0;border:0;background:none;line-height:0;cursor:grab;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-app-region:no-drag;filter:drop-shadow(0 4px 0 rgba(24,34,14,.22))}
+.jp-pet{position:relative;display:block;padding:0;margin:0;border:0;background:none;line-height:0;cursor:grab;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-app-region:no-drag;filter:drop-shadow(0 4px 0 rgba(24,34,14,.22));overflow:visible}
 .jp-pet:active{cursor:grabbing}
 .jp-pet:focus-visible{outline:2px solid #7ac74f;outline-offset:4px}
 .jp-svg{display:block;shape-rendering:crispEdges;image-rendering:pixelated}
