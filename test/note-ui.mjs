@@ -2146,16 +2146,21 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
       await flush(160);
     }
     const before = T.peek().prefs;
-    /* 展开：卡片变高，把宠物往上挤 */
+    /* 展开：卡片变高，把宠物往上挤（按真实点击顺序：pointerdown → pointerup → click） */
+    const clickHead = async (el) => {
+      const head = el.querySelector('.jp-dlg-head');
+      head.dispatchEvent(new win.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 0, clientY: 0 }));
+      head.dispatchEvent(new win.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 0, clientY: 0 }));
+      head.dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+      await flush(200);
+    };
     Object.defineProperty(el6, 'offsetHeight', { configurable: true, get: () => 240 });
-    el6.querySelector('.jp-dlg-head').dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
-    await flush(220);
+    await clickHead(el6);
     const pushed = T.peek().prefs;
     check(pushed.y !== before.y || pushed.x !== before.x, '31 卡片展开会把宠物挤开', JSON.stringify([before.x, before.y, pushed.x, pushed.y]));
     /* 折叠回去：宠物要回到被挤开之前的位置 */
     Object.defineProperty(el6, 'offsetHeight', { configurable: true, get: () => 60 });
-    el6.querySelector('.jp-dlg-head').dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
-    await flush(240);
+    await clickHead(el6);
     const back = T.peek().prefs;
     check(
       back.x === before.x && back.y === before.y,

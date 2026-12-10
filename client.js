@@ -3028,6 +3028,8 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
             const moving = !ONE_SHOT[cur.sprite && cur.sprite.name];
             const patch = { prefs: set };
             if (moving) patch.sprite = { name: want, mirror: dir === 'left', seq: cur.sprite ? cur.sprite.seq : 0 };
+            /* 漫游真的把宠物走动了，就不再记「被挤开前的位置」 */
+            homePet.current = null;
             store.set(patch);
             savePrefs(set);
           };
@@ -3113,8 +3115,6 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           if (event.button != null && event.button !== 0) return;
           const current = store.get().prefs;
           const rect = event.currentTarget.getBoundingClientRect();
-          /* 用户自己拖宠物：忘掉「被挤开前的位置」，别再自动归位 */
-          homePet.current = null;
           setDragging(true);
           drag.current = {
             dx: event.clientX - rect.left,
@@ -3138,6 +3138,8 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           if (!info) return;
           const moved = Math.abs(event.clientX - info.startX) + Math.abs(event.clientY - info.startY) > 4;
           if (!moved && !info.moved) return;
+          /* 用户真的拖动宠物了：忘掉「被挤开前的位置」，别再自动归位 */
+          homePet.current = null;
           info.moved = true;
           const cur = store.get().prefs;
           const vw = window.innerWidth || 1024;
@@ -3629,8 +3631,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           const w = cardBox.w || 300;
           const h = cardBox.h || 120;
           const raw = cardPos && cardPos.key === dlgKey ? cardPos : dlgPos;
-          /* 漫游时宠物自己在走，别把它拽回旧位置 */
-          if (now.roam) homePet.current = null;
+
           /* 1) 卡片溢出 → 按当前尺寸夹回视口 */
           if (raw) {
             const left = clampIn(raw.left, 0, Math.max(0, vw - w));
@@ -3651,8 +3652,8 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
               return;
             }
           }
-          /* 卡片缩回去之后，宠物回到被挤开之前的位置 */
-          if (homePet.current && now.x != null && now.y != null) {
+          /* 卡片缩回去之后，宠物回到被挤开之前的位置（漫游时它自己在走，不拽） */
+          if (homePet.current && !now.roam && now.x != null && now.y != null) {
             const home = homePet.current;
             const hx = clampIn(home.x, 0, Math.max(0, vw - now.size));
             const hy = clampIn(home.y, 0, Math.max(0, vh - now.size));
@@ -3772,7 +3773,6 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
             if (event.button != null && event.button !== 0) return;
             const base = cardShown();
             if (!base) return;
-            homePet.current = null;
             /* 阻止浏览器把拖动当成选中文字 */
             if (typeof event.preventDefault === 'function') event.preventDefault();
             cardDragRef.current = {
@@ -3795,6 +3795,8 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
             const dx = event.clientX - info.x;
             const dy = event.clientY - info.y;
             if (!info.moved && Math.abs(dx) + Math.abs(dy) <= 3) return;
+            /* 真的拖动卡片了才放弃归位：点一下头部展开不算 */
+            homePet.current = null;
             info.moved = true;
             const el = dlgRef.current;
             const w = (el && el.offsetWidth) || 300;
