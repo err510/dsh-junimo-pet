@@ -274,24 +274,27 @@ window.__ModuleLoader__.load({
           '....N......N....',
           '...N........N...',
         ],
-      [
-        '................',
-        '................',
-        '........L.......',
-        '........N.......',
-        '.....NNNNNN.....',
-        '....NWWLNWWN....',
-        '...NWLMNNMLWN...',
-        '..NMWLMMMMLWMN..',
-        '..NMLWWWWWWLMN..',
-        '..NLLLLLLLLLLN..',
-        '..NLLLLLLLLLLN..',
-        '..NLLLLLLLLLLN..',
-        '..NLLNLLLLNLLN..',
-        '..NMpWLLLLWpMN..',
-        '...NLLLLLLLLN...',
-        '...NNNNNNNNNN...',
       ],
+      /* 站定帧：正面、手脚都收起来，只在静止时用，不参与 hop 循环 */
+      still: [
+        [
+          '................',
+          '................',
+          '........L.......',
+          '........N.......',
+          '.....NNNNNN.....',
+          '....NWWLNWWN....',
+          '...NWLMNNMLWN...',
+          '..NMWLMMMMLWMN..',
+          '..NMLWWWWWWLMN..',
+          '..NLLLLLLLLLLN..',
+          '..NLLLLLLLLLLN..',
+          '..NLLLLLLLLLLN..',
+          '..NLLNLLLLNLLN..',
+          '..NMpWLLLLWpMN..',
+          '...NLLLLLLLLN...',
+          '...NNNNNNNNNN...',
+        ],
       ],
       backhop: [
         /* 32 */ [
@@ -883,6 +886,7 @@ window.__ModuleLoader__.load({
        cheer 跑两遍：回合结束后那一瞬间人常常在看正文，一遍 1.4 秒会错过。 */
     const ANIM_SETS = {
       hop: { frames: SHEET.hop, ms: FRAME_MS },
+      still: { frames: SHEET.still, ms: FRAME_MS },
       backhop: { frames: SHEET.backhop, ms: FRAME_MS },
       right: { frames: SHEET.right.concat([SHEET.right[0]]), ms: FRAME_MS },
       wave: { frames: SHEET.wave, ms: 150 },
@@ -891,8 +895,6 @@ window.__ModuleLoader__.load({
       star: { frames: SHEET.star, ms: STAR_MS },
     };
     const ONE_SHOT = { wave: true, cheer: true, stretch: true };
-    /* 静止时站定用的那一帧：正面、手脚都收起来 */
-    const STILL_FRAME = 8;
 
     function toPixels(rows) {
       const pixels = [];
@@ -2908,11 +2910,11 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           /* 静止 = 站定：正面、没有手脚的那一帧。切到静止时不管之前在播什么，
              一律回到这一帧，不然会停在转身/侧身动作上 */
           if (prefs.still) {
-            if (sprite.name !== 'hop' || sprite.mirror) {
-              store.set({ sprite: { name: 'hop', mirror: false, seq: sprite.seq } });
+            if (sprite.name !== 'still' || sprite.mirror) {
+              store.set({ sprite: { name: 'still', mirror: false, seq: sprite.seq } });
               return undefined;
             }
-            setFrame(STILL_FRAME);
+            setFrame(0);
             return undefined;
           }
           const spec = ANIM_SETS[sprite.name] || ANIM_SETS.hop;

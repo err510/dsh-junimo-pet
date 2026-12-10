@@ -1896,18 +1896,23 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
       JSON.stringify({ now: [st.x, st.y], home: [before.x, before.y] }),
     );
     const rootEl = document.querySelector('.jp-root');
-    check(rootEl.getAttribute('data-jp-frame') === '8', '31 静止时是站定帧（第 8 帧）', rootEl.getAttribute('data-jp-frame'));
-    check(rootEl.getAttribute('data-jp-sprite') === 'hop', '31 静止时是正面', rootEl.getAttribute('data-jp-sprite'));
+    check(rootEl.getAttribute('data-jp-frame') === '0', '31 静止时是站定帧（still 的第 0 帧）', rootEl.getAttribute('data-jp-frame'));
+    check(rootEl.getAttribute('data-jp-sprite') === 'still', '31 静止时是正面站定', rootEl.getAttribute('data-jp-sprite'));
     setPrefs({ still: false, roam: false, x: 300, y: 300 });
     await flush(80);
   }
 
-  /* 静止那一帧必须真的存在：hop 有 9 帧（0-7 跳跃 + 8 站定），
-     以前 hop 只有 8 帧，setFrame(8) 被夹到第 7 帧，静止时反而露出手脚 */
+  /* 站定帧必须独立存在，「正面跳」又必须还是 8 帧：
+     以前站定帧塞进 hop 里（hop 9 帧），正面一跳会比 backhop/right 慢 1/8，
+     帧率跟其他方向对不上。 */
   {
     const hop = T.animSpec('hop');
-    check(Boolean(hop) && hop.frames === 9, '31 hop 有 9 帧（含站定帧）', JSON.stringify(hop));
-    const stillPx = T.framePixels('hop', 8);
+    check(Boolean(hop) && hop.frames === 8, '31 正面跳是 8 帧（跟其他方向一致）', JSON.stringify(hop));
+    const back = T.animSpec('backhop');
+    check(Boolean(back) && back.frames === 8, '31 背面跳是 8 帧', JSON.stringify(back));
+    const still = T.animSpec('still');
+    check(Boolean(still) && still.frames === 1, '31 站定只有一帧', JSON.stringify(still));
+    const stillPx = T.framePixels('still', 0);
     const lastPx = T.framePixels('hop', 7);
     check(stillPx > 0, '31 站定帧有像素', String(stillPx));
     check(stillPx !== lastPx, '31 站定帧不是跳跃帧的替身', JSON.stringify({ still: stillPx, hop7: lastPx }));
