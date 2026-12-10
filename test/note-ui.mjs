@@ -2346,6 +2346,16 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
       '31 对话卡片显示出来了',
       talkCard ? String(talkCard.textContent).slice(0, 40) : 'no card',
     );
+    check(
+      (talkCard.querySelector('.jp-dlg-title') || {}).textContent === '祝尼魔:',
+      '31 对话卡片标题是「祝尼魔:」',
+      talkCard ? (talkCard.querySelector('.jp-dlg-title') || {}).textContent : 'no card',
+    );
+    check(
+      (talkCard.querySelector('.jp-dlg-x') || {}).textContent === '×',
+      '31 对话卡片的关闭按钮有叉号',
+      talkCard ? (talkCard.querySelector('.jp-dlg-x') || {}).textContent : 'no card',
+    );
     const recapCard = document.querySelector('.jp-dlg:not(.jp-dlg-extra)');
     check(
       Boolean(recapCard) && String(recapCard.textContent).includes('摘要在这'),
@@ -2432,6 +2442,71 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   T.put({ dialog: null, seatId: null });
   setPrefs({ roam: false, still: true });
   await flush(40);
+}
+
+/* 32. 副卡片跟着祝尼魔走；漫游时摘要卡片不跟 */
+{
+  const T = win.__junimoTestHooks;
+  const posOf = (sel) => {
+    const el = document.querySelector(sel);
+    if (!el) return null;
+    return { left: parseFloat(el.style.left) || 0, top: parseFloat(el.style.top) || 0 };
+  };
+  T.put({
+    prefs: Object.assign({}, T.peek().prefs, {
+      talk: true,
+      aiProvider: 'p',
+      aiModel: 'm',
+      roam: false,
+      x: 200,
+      y: 200,
+      size: 96,
+    }),
+    seatId: 'sess-follow',
+    recaps: {},
+    dialog: null,
+    talkCard: null,
+    pinnedUntil: Date.now() + 60_000,
+    dismissedAt: 0,
+    closedAt: 0,
+  });
+  T.putRecap('sess-follow', { at: Date.now(), title: '会话 F', line: '跟着走', points: [] });
+  T.put({ dialog: { title: '会话 F', line: '有 1 个待审批', points: [], at: Date.now(), kind: 'alert' } });
+  await flush(200);
+  const a0 = posOf('.jp-dlg-extra[data-jp-extra="alert"]');
+  check(Boolean(a0), '32 提醒卡片在场', JSON.stringify(a0));
+
+  /* 漫游中：提醒卡片跟，摘要卡片不跟 */
+  T.put({ prefs: Object.assign({}, T.peek().prefs, { roam: true }) });
+  await flush(200);
+  const r0 = posOf('.jp-dlg:not(.jp-dlg-extra)');
+  const a1 = posOf('.jp-dlg-extra[data-jp-extra="alert"]');
+  check(Boolean(r0), '32 漫游时摘要卡片还在', JSON.stringify(r0));
+  T.put({ prefs: Object.assign({}, T.peek().prefs, { x: 90, y: 120 }) });
+  await flush(200);
+  const r1 = posOf('.jp-dlg:not(.jp-dlg-extra)');
+  const a2 = posOf('.jp-dlg-extra[data-jp-extra="alert"]');
+  check(
+    r1 && r0 && r1.left === r0.left && r1.top === r0.top,
+    '32 漫游时摘要卡片不跟着宠物动',
+    JSON.stringify([r0, r1]),
+  );
+  check(
+    a2 && a1 && (a2.left !== a1.left || a2.top !== a1.top),
+    '32 漫游时提醒卡片跟着宠物动',
+    JSON.stringify([a1, a2]),
+  );
+  /* 再走一步，还是要跟得上 */
+  T.put({ prefs: Object.assign({}, T.peek().prefs, { x: 600, y: 300 }) });
+  await flush(200);
+  const a3 = posOf('.jp-dlg-extra[data-jp-extra="alert"]');
+  check(
+    a3 && a2 && (a3.left !== a2.left || a3.top !== a2.top),
+    '32 漫游继续走，提醒卡片继续跟',
+    JSON.stringify([a2, a3]),
+  );
+  T.put({ dialog: null, talkCard: null, seatId: null, recaps: {} });
+  await flush(120);
 }
 
 const failed = results.filter((r) => !r.ok);

@@ -1551,6 +1551,7 @@ window.__ModuleLoader__.load({
         modelHint: '选一个模型，AI 播报会用这个，而不是当前会话的模型',
         stillHint: '停止蹦跳（声音和气泡照常）',
         doneLine: '回复完成了',
+        talkTitle: '祝尼魔:',
         size: '大小',
         keep: '摘要保留',
         keepCount: '保留条数',
@@ -1578,6 +1579,7 @@ window.__ModuleLoader__.load({
         modelHint: 'Recaps use this model instead of the conversation one',
         stillHint: 'Stop bouncing (sound and bubble keep working)',
         doneLine: 'Reply finished',
+        talkTitle: 'Junimo:',
         size: 'Size',
         keep: 'Keep recaps',
         keepCount: 'How many',
@@ -2568,12 +2570,13 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                 'data-jp-close': '',
                 'aria-label': '关闭',
                 title: '关闭',
+                onPointerDown: (event) => event.stopPropagation(),
                 onClick: (event) => {
                   event.stopPropagation();
                   if (typeof onClose === 'function') onClose();
                 },
               },
-              null,
+              '×',
             ),
           ),
         ),
@@ -3623,19 +3626,21 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
             const box = el && typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect() : null;
             const w = (box && box.width) || (el && el.offsetWidth) || 240;
             const h = (box && box.height) || (el && el.offsetHeight) || 60;
+            /* 提醒卡片和对话卡片跟着祝尼魔走（漫游时也跟），
+               所以先试宠物四周，再退到摘要卡片四周 */
             const cands = [];
-            if (recapBox) {
-              cands.push([recapBox.left, recapBox.bottom + gap]);
-              cands.push([recapBox.left, recapBox.top - gap - h]);
-              cands.push([recapBox.right + gap, recapBox.top]);
-              cands.push([recapBox.left - gap - w, recapBox.top]);
-            }
             if (pet) {
               const cx = pet.left + pet.width / 2 - w / 2;
               cands.push([cx, pet.top + pet.height + gap]);
               cands.push([cx, pet.top - gap - h]);
               cands.push([pet.left + pet.width + gap, pet.top]);
               cands.push([pet.left - gap - w, pet.top]);
+            }
+            if (recapBox) {
+              cands.push([recapBox.left, recapBox.bottom + gap]);
+              cands.push([recapBox.left, recapBox.top - gap - h]);
+              cands.push([recapBox.right + gap, recapBox.top]);
+              cands.push([recapBox.left - gap - w, recapBox.top]);
             }
             cands.push([8, 8]);
             let spot = null;
@@ -5958,7 +5963,14 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
               /* 对话卡片：模型要说话时才出现（插件测试、用户明确要求），
                  和提醒卡片是两种卡片，各占各的位置 */
               store.set({
-                talkCard: { title: who, line: String(item.note), points: [], at, ttl: 12000, kind: 'talk' },
+                talkCard: {
+                  title: getCopy().talkTitle,
+                  line: String(item.note),
+                  points: [],
+                  at,
+                  ttl: 12000,
+                  kind: 'talk',
+                },
               });
               window.clearTimeout(emoteCardTimer);
               emoteCardTimer = window.setTimeout(() => {
