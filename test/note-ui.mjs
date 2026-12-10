@@ -2257,6 +2257,18 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
     );
   }
 
+  /* 挥手/欢呼要慢到看得清，欢呼跑两遍 */
+  {
+    const hop = T.animSpec('hop');
+    const wave = T.animSpec('wave');
+    const cheer = T.animSpec('cheer');
+    check(Boolean(hop && wave && cheer), '31 动画表可读');
+    check(wave.ms > hop.ms, '31 挥手比走路慢（看得清）', JSON.stringify({ hop: hop.ms, wave: wave.ms }));
+    check(cheer.ms >= wave.ms, '31 欢呼不比挥手快', JSON.stringify({ wave: wave.ms, cheer: cheer.ms }));
+    check(cheer.loops === 2, '31 欢呼跑两遍', JSON.stringify(cheer));
+    check(wave.loops === 1, '31 挥手只跑一遍', JSON.stringify(wave));
+  }
+
   /* 压力测试：反复折叠/展开/拖动，始终不溢出、不重叠 */
   {
     setPrefs({ roam: false, still: true });

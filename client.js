@@ -983,12 +983,14 @@ window.__ModuleLoader__.load({
     const STAR_MS = 70;
     const STAR_COLORS = { y: '#ffe100', Y: '#ffff87', o: '#740046', r: '#d95e42' };
 
+    /* 走动类保持游戏原速；挥手、欢呼是「打招呼」的动作，慢一点才看得清。
+       cheer 跑两遍：回合结束后那一瞬间人常常在看正文，一遍 1.4 秒会错过。 */
     const ANIM_SETS = {
       hop: { frames: SHEET.hop, ms: FRAME_MS },
       backhop: { frames: SHEET.backhop, ms: FRAME_MS },
       right: { frames: SHEET.right.concat([SHEET.right[0]]), ms: FRAME_MS },
-      wave: { frames: SHEET.wave, ms: FRAME_MS },
-      cheer: { frames: SHEET.cheer, ms: FRAME_MS },
+      wave: { frames: SHEET.wave, ms: 150 },
+      cheer: { frames: SHEET.cheer, ms: 170, loops: 2 },
       star: { frames: SHEET.star, ms: STAR_MS },
     };
     const ONE_SHOT = { wave: true, cheer: true };
@@ -2934,12 +2936,19 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
         React.useEffect(() => {
           const spec = ANIM_SETS[sprite.name] || ANIM_SETS.hop;
           let i = 0;
+          let left = spec.loops || 1;
           setFrame(0);
           if (prefs.still) return undefined;
           const id = window.setInterval(() => {
             i += 1;
             if (i >= spec.frames.length) {
               if (ONE_SHOT[sprite.name]) {
+                left -= 1;
+                if (left > 0) {
+                  i = 0;
+                  setFrame(0);
+                  return;
+                }
                 store.set({ sprite: { name: 'hop', mirror: false, seq: sprite.seq } });
                 return;
               }
@@ -5964,6 +5973,10 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
             askRecap: (id, title) => {
               const p = store.get().prefs;
               return typeof startRecap === 'function' ? startRecap(id, title, p.aiProvider, p.aiModel) : null;
+            },
+            animSpec: (name) => {
+              const spec = ANIM_SETS[name];
+              return spec ? { ms: spec.ms, loops: spec.loops || 1, frames: spec.frames.length } : null;
             },
             stopRecap: () => (typeof stopRecap === 'function' ? stopRecap() : false),
             retryRecap: () => (typeof retryRecap === 'function' ? retryRecap() : false),
