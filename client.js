@@ -2205,7 +2205,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
 .jp-dlg-grip-w{top:14px;bottom:14px;left:0;width:8px;height:auto;cursor:ew-resize}
 .jp-dlg-grip-e{top:14px;bottom:14px;right:0;width:8px;height:auto;cursor:ew-resize}
 .jp-dlg-head{-webkit-user-select:none;user-select:none;flex:0 0 auto;display:flex;align-items:center;gap:6px;margin-bottom:2px}
-.jp-dlg-acts{flex:0 0 auto;display:flex;align-items:center;gap:2px;height:16px;margin-left:auto;position:relative;right:-8px}
+.jp-dlg-acts{flex:0 0 auto;display:flex;align-items:center;gap:2px;height:16px;margin-left:auto;position:relative;right:-10px}
 .jp-dlg-head > .jp-dlg-title ~ .jp-dlg-acts{top:-6px}
 .jp-pager{flex:0 0 auto;display:flex;align-items:center;height:16px;user-select:none}
 .jp-pager-btn{position:relative;width:11px;height:16px;padding:0;border:0;background:none;color:#7a4a21;cursor:pointer;pointer-events:auto;display:flex;align-items:center;justify-content:center}
