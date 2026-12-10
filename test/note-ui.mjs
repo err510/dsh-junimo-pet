@@ -94,7 +94,7 @@ globalThis.fetch = (url, init) => {
     commandSeq += items.length;
     return Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true, seq: commandSeq, items }) });
   }
-  /* 「主动表情」开关：单独记录，别混进 /organize 的调用记录 */
+  /* 「主动对话」开关：单独记录，别混进 /organize 的调用记录 */
   if (target.indexOf('/tool') >= 0) {
     const method = (init && init.method) || 'GET';
     if (method === 'POST') {
@@ -2067,28 +2067,59 @@ await flush();
     check(Boolean(rc) && rc[rc.length - 1] > 1, '31 星星最下面一行不是尖角', JSON.stringify(rc && rc[rc.length - 1]));
   }
 
-  /* 「主动表情」开关：默认关；关着时宿主那边根本不注册 junimo_emote，不花 token */
+  /* 「主动对话」开关：默认关；关着时宿主那边根本不注册 junimo_emote，不花 token。
+     打开要先看说明、再确认——不能稀里糊涂多花 token。 */
   {
     const row = () => document.querySelector('[data-jp-emote-tool]');
+    const ask = () => document.querySelector('[data-jp-emote-ask]');
     await openMenu();
-    check(Boolean(row()), '31 菜单里有「主动表情」');
-    check(row() && row().getAttribute('aria-checked') === 'false', '31 主动表情默认是关的', row() && row().getAttribute('aria-checked'));
-    check(row() && (row().textContent || '').indexOf('主动表情') === 0, '31 选项名和菜单其他项一个调子', row() && row().textContent);
+    check(Boolean(row()), '31 菜单里有「主动对话」');
+    check(row() && row().getAttribute('aria-checked') === 'false', '31 主动对话默认是关的', row() && row().getAttribute('aria-checked'));
+    check(row() && (row().textContent || '').indexOf('主动对话') === 0, '31 选项名和菜单其他项一个调子', row() && row().textContent);
+
+    /* 第一次点：只弹说明，不打开 */
     if (row()) row().dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
     await flush(80);
-    check(toolCalls.length === 1 && toolCalls[0] === true, '31 打开时告诉宿主注册工具', JSON.stringify(toolCalls));
+    check(!document.querySelector('.jp-menu'), '31 点了以后菜单先收起');
+    check(Boolean(ask()), '31 先弹说明，不直接打开');
+    check(toolCalls.length === 0, '31 说明阶段还没通知宿主', JSON.stringify(toolCalls));
+    const text = (ask() && ask().textContent) || '';
+    check(text.indexOf('当前会话的模型') >= 0, '31 说明里讲清楚用哪个模型', text.slice(0, 80));
+    check(text.indexOf('token') >= 0 && text.indexOf('250') >= 0, '31 说明里讲清楚要花多少 token', text.slice(0, 80));
+    check(text.indexOf('插件不会另外调用') >= 0, '31 说明里讲清楚插件不另调模型');
+
+    /* 算了：什么都不变 */
+    const noBtn = document.querySelector('[data-jp-emote-no]');
+    if (noBtn) noBtn.dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+    await flush(80);
+    check(!ask(), '31 点「算了」关掉说明');
+    check(toolCalls.length === 0, '31 「算了」之后没有注册工具', JSON.stringify(toolCalls));
+    check(T.peek().emoteTool === false, '31 「算了」之后还是关的');
+
+    /* 再来一次 → 确认打开 */
+    await openMenu();
+    if (row()) row().dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+    await flush(80);
+    const okBtn = document.querySelector('[data-jp-emote-ok]');
+    check(Boolean(okBtn), '31 说明里有「打开」');
+    if (okBtn) okBtn.dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+    await flush(80);
+    check(toolCalls.length === 1 && toolCalls[0] === true, '31 确认后告诉宿主注册工具', JSON.stringify(toolCalls));
     await openMenu();
     check(row() && row().getAttribute('aria-checked') === 'true', '31 打开后显示开着', row() && row().getAttribute('aria-checked'));
+
+    /* 关掉：不用再确认（省钱的方向） */
     if (row()) row().dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
     await flush(80);
-    check(toolCalls.length === 2 && toolCalls[1] === false, '31 再点一次告诉宿主注销工具', JSON.stringify(toolCalls));
+    check(toolCalls.length === 2 && toolCalls[1] === false, '31 关掉时直接注销，不啰嗦', JSON.stringify(toolCalls));
+    check(!ask(), '31 关掉时没有再弹说明');
     await openMenu();
     check(row() && row().getAttribute('aria-checked') === 'false', '31 关掉后显示关着');
     document.body.dispatchEvent(new win.MouseEvent('pointerdown', { bubbles: true }));
     await flush(40);
   }
 
-  /* 官方 stretch：空闲时偶尔伸个懒腰 */
+  /* 官方 stretch：空闲时偶尔伸个懒腰 */  /* 官方 stretch：空闲时偶尔伸个懒腰 */
   {
     const spec = T.animSpec('stretch');
     check(Boolean(spec) && spec.frames === 3, '31 有官方伸懒腰动作（3 帧）', JSON.stringify(spec));

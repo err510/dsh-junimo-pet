@@ -1579,8 +1579,14 @@ window.__ModuleLoader__.load({
         test: '试听提醒',
         color: '颜色',
         mood: '心情气泡',
-        emote: '主动表情',
-        emoteHint: '让模型在合适的时候主动做个表情、留一句话（关心你、待办快到期……）。默认关；关着的时候这个工具不会注册，不花任何 token',
+        emote: '主动对话',
+        emoteHint: '让模型在合适的时候主动做个表情、说一句话。默认关；关着的时候这个工具不会注册，不花任何 token',
+        emoteAsk: '主动对话',
+        emoteAskWhat: '打开后，当前会话的模型（就是正在跟你说话的这个）可以在合适的时候让祝尼魔做个表情、说一句话——你累了安慰一句、便签里的待办快到点提醒一声、活干完了应一下。',
+        emoteAskModel: '用的是当前会话的模型，插件不会另外调用别的模型。',
+        emoteAskCost: '代价是这个工具的说明会进入每一次请求，大约 250 token；关掉后立刻注销，一个 token 都不占。',
+        emoteAskOk: '打开',
+        emoteAskNo: '算了',
         still: '静止',
         roam: '漫游',
         roamHint: '在屏幕范围内随机走动（提醒卡片出现时会停下）',
@@ -1609,8 +1615,14 @@ window.__ModuleLoader__.load({
         test: 'Test chirp',
         color: 'Colour',
         mood: 'Mood bubble',
-        emote: 'Reactive emote',
-        emoteHint: 'Let the model make the pet react on its own (comfort you, nudge about due todos…). Off by default; while off the tool is never registered, so it costs no tokens',
+        emote: 'Reactive chat',
+        emoteHint: 'Let the model make the pet react on its own. Off by default; while off the tool is never registered, so it costs no tokens',
+        emoteAsk: 'Reactive chat',
+        emoteAskWhat: 'Once on, the model of the current session (the one talking to you) may make the Junimo react at fitting moments — comfort you when you sound tired, nudge about a todo in the note that is coming due, acknowledge a finished task.',
+        emoteAskModel: 'It uses the current session model; the plugin does not call any other model.',
+        emoteAskCost: 'The cost is this tool description riding along in every request, roughly 250 tokens. Turned off it is deregistered and costs nothing.',
+        emoteAskOk: 'Turn on',
+        emoteAskNo: 'Cancel',
         still: 'Hold still',
         roam: 'Roam',
         roamHint: 'Wander around the screen (pauses while a reminder is up)',
@@ -2222,6 +2234,17 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
 .jp-note-handle-nw{top:0;left:0;width:12px;height:12px;cursor:nwse-resize}
 .jp-note-handle-se{bottom:0;right:0;width:12px;height:12px;cursor:nwse-resize}
 .jp-note-handle-sw{bottom:0;left:0;width:12px;height:12px;cursor:nesw-resize}
+.jp-ask-mask{position:fixed;left:0;top:0;right:0;bottom:0;z-index:9;display:flex;align-items:center;justify-content:center;background:rgba(30,40,20,.28);pointer-events:auto;animation:jp-fade .14s steps(2,end)}
+.jp-ask{box-sizing:border-box;width:min(340px,calc(100vw - 28px));max-height:min(70vh,70dvh);overflow-y:auto;overscroll-behavior:contain;padding:10px 12px 10px;border:2px solid #7a4a21;background:#fffdf6;box-shadow:4px 4px 0 rgba(24,34,14,.3);font-family:'JunimoPixel',ui-monospace,SFMono-Regular,Menlo,"PingFang SC",monospace;font-weight:600;line-height:1.55;color:#3a2418;-webkit-font-smoothing:none;text-align:left}
+.jp-ask-head{font-size:1.1em;margin:0 0 6px;color:#5c3a18}
+.jp-ask-p{margin:0 0 6px;font-size:.95em;color:#4a3322}
+.jp-ask-p:last-of-type{margin-bottom:8px}
+.jp-ask-acts{display:flex;justify-content:flex-end;gap:8px}
+.jp-ask-acts button{font:inherit;font-size:.95em;padding:3px 12px;border:2px solid #7a4a21;background:#efe2c4;color:#3a2418;cursor:pointer;box-shadow:2px 2px 0 rgba(24,34,14,.25)}
+.jp-ask-acts .jp-ask-ok{background:#d9e8b8}
+.jp-ask-acts button:hover{background:#e8c98f}
+.jp-ask-acts .jp-ask-ok:hover{background:#c9dd9d}
+.jp-ask-acts button:active{transform:translate(1px,1px);box-shadow:none}
 .jp-picker{pointer-events:auto;z-index:8;line-height:1.4;font-family:'JunimoPixel',ui-monospace,SFMono-Regular,Menlo,"PingFang SC",monospace;font-weight:600;-webkit-font-smoothing:none;text-align:left;min-width:180px;max-width:min(320px,calc(100vw - 24px));max-height:min(240px,40vh);max-height:min(240px,40dvh);overflow-y:auto;overscroll-behavior:contain;box-sizing:border-box;margin:4px 0 2px;padding:4px;border:2px solid #c9a668;background:#fffdf6}
 .jp-picker-item{display:block;width:100%;text-align:left;padding:3px 6px;border:0;background:transparent;color:#3a2418;font:inherit;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
 .jp-picker-item:hover{background:#e8c98f}
@@ -2803,7 +2826,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
         .catch(() => {});
     }
 
-    /* 「主动表情」开关归宿主管（工具注册在宿主那边），这里只负责读和写 */
+    /* 「主动对话」开关归宿主管（工具注册在宿主那边），这里只负责读和写 */
     function loadEmoteTool() {
       if (typeof fetch !== 'function') return Promise.resolve(false);
       let request;
@@ -3691,7 +3714,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           window.setTimeout(() => setReturning(false), 820);
         };
 
-        /* 开机读一次「主动表情」开关：真身存在宿主那边 */
+        /* 开机读一次「主动对话」开关：真身存在宿主那边 */
         React.useEffect(() => {
           let alive = true;
           loadEmoteTool().then((on) => {
@@ -4461,13 +4484,15 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                     'aria-checked': state.emoteTool ? 'true' : 'false',
                     title: copy.emoteHint,
                     onClick: () => {
-                      const next = !store.get().emoteTool;
-                      /* 先动界面，再告诉宿主；宿主回什么就以什么为准 */
-                      store.set({ emoteTool: next });
-                      saveEmoteTool(next).then((actual) => {
-                        if (store.get().emoteTool !== actual) store.set({ emoteTool: actual });
-                      });
                       setMenuOpen(false);
+                      if (store.get().emoteTool) {
+                        /* 关掉不需要确认：省钱的方向，点了就关 */
+                        store.set({ emoteTool: false });
+                        saveEmoteTool(false).then((actual) => store.set({ emoteTool: actual }));
+                        return;
+                      }
+                      /* 打开会多花 token：先讲清楚是什么、用哪个模型，确认了才真开 */
+                      store.set({ emoteAskOpen: true });
                     },
                   },
                   h('span', null, copy.emote),
@@ -4666,6 +4691,62 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                   },
                   h('span', null, copy.size),
                   h('span', { className: 'jp-menu-value' }, size + 'px'),
+                ),
+              )
+            : null,
+          state.emoteAskOpen
+            ? h(
+                'div',
+                {
+                  className: 'jp-ask-mask',
+                  'data-jp-emote-ask': '',
+                  onPointerDown: (e) => e.stopPropagation(),
+                  onClick: (e) => {
+                    /* 点空白处 = 算了 */
+                    if (e.target === e.currentTarget) store.set({ emoteAskOpen: false });
+                  },
+                  onContextMenu: (e) => e.preventDefault(),
+                },
+                h(
+                  'div',
+                  {
+                    className: 'jp-ask',
+                    role: 'dialog',
+                    'aria-modal': 'true',
+                    'aria-label': copy.emoteAsk,
+                    style: { fontSize: Math.max(11, Math.round(size * 0.14)) + 'px' },
+                  },
+                  h('div', { className: 'jp-ask-head' }, copy.emoteAsk),
+                  h('p', { className: 'jp-ask-p' }, copy.emoteAskWhat),
+                  h('p', { className: 'jp-ask-p' }, copy.emoteAskModel),
+                  h('p', { className: 'jp-ask-p' }, copy.emoteAskCost),
+                  h(
+                    'div',
+                    { className: 'jp-ask-acts' },
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'jp-ask-no',
+                        'data-jp-emote-no': '',
+                        onClick: () => store.set({ emoteAskOpen: false }),
+                      },
+                      copy.emoteAskNo,
+                    ),
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'jp-ask-ok',
+                        'data-jp-emote-ok': '',
+                        onClick: () => {
+                          store.set({ emoteAskOpen: false, emoteTool: true });
+                          saveEmoteTool(true).then((actual) => store.set({ emoteTool: actual }));
+                        },
+                      },
+                      copy.emoteAskOk,
+                    ),
+                  ),
                 ),
               )
             : null,
@@ -5991,8 +6072,10 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         dialog: null,
         /* 对话卡片：模型通过 junimo_emote 带 note 写进来的内容，和提醒卡片分开存 */
         talkCard: null,
-        /* 「主动表情」开关（宿主那边注册工具用，这里只是显示状态） */
+        /* 「主动对话」开关（宿主那边注册工具用，这里只是显示状态） */
         emoteTool: false,
+        /* 打开前的说明 + 二次确认 */
+        emoteAskOpen: false,
         recaps: loadRecaps(prefs.keep, prefs.keepCount),
         seatId: null,
         pinnedUntil: 0,

@@ -16,7 +16,7 @@ import path from 'node:path';
 
 export const API_PREFIX = '/api/junimo-pet';
 
-/* 「主动表情」（junimo_emote 工具）的开关存在宿主这边，不放在浏览器的 localStorage：
+/* 「主动对话」（junimo_emote 工具）的开关存在宿主这边，不放在浏览器的 localStorage：
    工具注册是宿主的事，浏览器关着的时候也要维持上一回的状态。
    两个候选位置，按顺序找一个能写的：DSH_HOME 下最干净；插件目录兜底（本地装的包一定可写） */
 const STATE_NAME = 'emote-tool.json';
@@ -24,13 +24,10 @@ const STATE_DIRS = [
   path.join(process.env.DSH_HOME || path.join(os.homedir(), '.dsh'), 'junimo-pet'),
   path.join(path.dirname(new URL(import.meta.url).pathname), '.state'),
 ];
-/* 测试可以指到别处，避免写到真的 ~/.dsh 里 */
-if (process.env.JUNIMO_PET_TOOL_STATE) STATE_DIRS.unshift(path.dirname(process.env.JUNIMO_PET_TOOL_STATE) || '.');
-
 function stateFiles() {
-  const files = STATE_DIRS.map((dir) => path.join(dir, STATE_NAME));
-  if (process.env.JUNIMO_PET_TOOL_STATE) files[0] = process.env.JUNIMO_PET_TOOL_STATE;
-  return files;
+  /* 测试可以指到别处：指了就只认它，不去读真机上的状态 */
+  if (process.env.JUNIMO_PET_TOOL_STATE) return [process.env.JUNIMO_PET_TOOL_STATE];
+  return STATE_DIRS.map((dir) => path.join(dir, STATE_NAME));
 }
 
 function readEmoteTool() {
@@ -634,7 +631,7 @@ const SYSTEM_PROMPT = [
 export function createJunimoHost(ctx, config) {
   const queue = [];
   let seq = 0;
-  /* 主动表情：默认关。关着的时候这个工具根本不注册——它不出现在工具列表里，
+  /* 主动对话：默认关。关着的时候这个工具根本不注册——它不出现在工具列表里，
      模型的上下文里就没有它，也就不会为它花任何一个 token */
   let emoteToolOn = readEmoteTool();
   let toolOff = null;

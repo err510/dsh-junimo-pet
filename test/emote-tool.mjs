@@ -1,4 +1,4 @@
-/* 「主动表情」开关的宿主侧测试：不需要 DSH，也不联网。
+/* 「主动对话」开关的宿主侧测试：不需要 DSH，也不联网。
    核心是——关着的时候工具根本不注册，模型上下文里没有它，所以一个 token 都不花。 */
 import assert from 'node:assert';
 import os from 'node:os';
@@ -100,5 +100,5 @@ const call = async (host, method, body) => {
 }
 
 const failed = results.filter((r) => !r.ok);
-console.log(failed.length ? 'FAILED ' + failed.length + ' / ' + results.length : 'OK  主动表情开关（宿主侧）全部通过');
+console.log(failed.length ? 'FAILED ' + failed.length + ' / ' + results.length : 'OK  主动对话开关（宿主侧）全部通过');
 process.exit(failed.length ? 1 : 0);
