@@ -1469,6 +1469,11 @@ window.__ModuleLoader__.load({
         /* 摘要卡片自己记住的宽高（0 = 跟着内容自适应） */
         cardW: 0,
         cardH: 0,
+        /* 卡片/便签上次是不是开着的（用户主动关掉才记 false） */
+        cardLeft: null,
+        cardTop: null,
+        cardOpen: false,
+        noteOpen: false,
       };
       try {
         const raw = window.localStorage.getItem(STORE_KEY);
@@ -1489,6 +1494,10 @@ window.__ModuleLoader__.load({
           talk: parsed.talk === true && Boolean(parsed.aiProvider) && Boolean(parsed.aiModel),
           cardW: typeof parsed.cardW === 'number' && parsed.cardW >= 180 && parsed.cardW <= 560 ? Math.round(parsed.cardW) : 0,
           cardH: typeof parsed.cardH === 'number' && parsed.cardH >= 56 && parsed.cardH <= 520 ? Math.round(parsed.cardH) : 0,
+          cardLeft: typeof parsed.cardLeft === 'number' && Number.isFinite(parsed.cardLeft) ? Math.round(parsed.cardLeft) : null,
+          cardTop: typeof parsed.cardTop === 'number' && Number.isFinite(parsed.cardTop) ? Math.round(parsed.cardTop) : null,
+          cardOpen: parsed.cardOpen === true,
+          noteOpen: parsed.noteOpen === true,
           keep: parsed.keep === true,
           keepCount: typeof parsed.keepCount === 'number' && parsed.keepCount >= 2 && parsed.keepCount <= 20 ? Math.round(parsed.keepCount) : base.keepCount,
           aiProvider: typeof parsed.aiProvider === 'string' ? parsed.aiProvider : '',
@@ -3078,6 +3087,17 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           store.set({ prefs: next });
         };
 
+        /* 自动摆放也会改卡片位置：防抖后落盘，重启才能回到「上次待的地方」 */
+        const cardSaveTimer = React.useRef(0);
+        const queueCardPos = (pos) => {
+          if (!pos) return;
+          if (cardSaveTimer.current) window.clearTimeout(cardSaveTimer.current);
+          cardSaveTimer.current = window.setTimeout(() => {
+            cardSaveTimer.current = 0;
+            rememberCardPos(pos);
+          }, 600);
+        };
+
         const patchPrefs = (patch, persist) => {
           const next = Object.assign({}, store.get().prefs, patch);
           if (persist !== false) savePrefs(next);
@@ -3225,7 +3245,12 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
         /* 菜单弹在右键的位置，不是宠物身上 */
         const menuAnchor = React.useRef(null);
         const [pickerPos, setPickerPos] = React.useState(null);
-        const [noteOpen, setNoteOpen] = React.useState(false);
+        /* 不用惰性初始化：测试里的 React 垫片不会执行初始化函数 */
+        const [noteOpen, setNoteOpenState] = React.useState(store.get().prefs.noteOpen === true);
+        const setNoteOpen = (open) => {
+          setNoteOpenState(open);
+          markNoteOpen(open === true);
+        };
 
         /* 把摘要失败的原因接进 store，菜单里能看到 */
         React.useEffect(() => {
@@ -3440,9 +3465,25 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
            the pet (it usually is, the cross sits right next to it), so a
            dismissed card stays hidden until the pointer leaves and comes back */
         const dlgVisible = Boolean(dlg) && (pinnedUp || (hover && !closedAt));
+        /* 卡片/便签开着的状态存进 prefs：重启后没关掉的要自己回来 */
+        const markCardOpen = (open) => {
+          const cur = store.get().prefs;
+          if (cur.cardOpen === open) return;
+          const next = Object.assign({}, cur, { cardOpen: open });
+          savePrefs(next);
+          store.set({ prefs: next });
+        };
+        const markNoteOpen = (open) => {
+          const cur = store.get().prefs;
+          if (cur.noteOpen === open) return;
+          const next = Object.assign({}, cur, { noteOpen: open });
+          savePrefs(next);
+          store.set({ prefs: next });
+        };
         function pin(ms) {
           const now = Date.now();
           store.set({ pinnedUntil: now + ms, dismissedAt: now, closedAt: 0 });
+          markCardOpen(true);
         }
 
 
@@ -3552,6 +3593,10 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           if (bootPlaced.current || !dlg) return;
           bootPlaced.current = true;
           const saved = store.get().prefs;
+          /* 上次没被关掉 → 这次开机就开着（不是「悬停才浮现」） */
+          if (saved.cardOpen) {
+            store.set({ pinnedUntil: Date.now() + 10 * 365 * 24 * 3600 * 1000, dismissedAt: 0, closedAt: 0 });
+          }
           if (saved.cardLeft == null || saved.cardTop == null) return;
           const vw = window.innerWidth || 1024;
           const vh = window.innerHeight || 768;
@@ -3630,6 +3675,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           setDlgPos((prev) =>
             prev && prev.left === pos.left && prev.top === pos.top && prev.side === pos.side ? prev : pos,
           );
+          queueCardPos(pos);
         }, [dlgKey, dlgKind, size, dlgOpen, tick, prefs.x, prefs.y, prefs.roam, cardSize.w, cardSize.h]);
 
         /* 副卡片布局：提醒卡片和对话卡片避让摘要卡片，彼此也不许重叠 */
@@ -4123,6 +4169,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                 onClose: () => {
                   const now = Date.now();
                   store.set({ pinnedUntil: now, dismissedAt: now, closedAt: now });
+                  markCardOpen(false);
                 },
                 visible: dlgVisible,
                 fontPx: Math.max(11, Math.round(size * 0.15)),
@@ -6136,6 +6183,12 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
             reach: () => (reachProbe.current ? reachProbe.current() : false),
             placeCard: (pet, w, h) => placeCardNear(pet, w, h),
             loadStoredRecaps: () => loadRecaps(store.get().prefs.keep, store.get().prefs.keepCount),
+            /* 模拟一次「重启」：重新从 localStorage 读 prefs */
+            reloadPrefs: () => {
+              const prefs = loadPrefs();
+              store.set({ prefs });
+              return prefs;
+            },
             cardAnchor: () =>
               cardAnchorProbe.current ? { left: cardAnchorProbe.current.left, top: cardAnchorProbe.current.top } : null,
             petSpot: (card, size, bubbleH) => placePetNearCard(card, size, bubbleH),

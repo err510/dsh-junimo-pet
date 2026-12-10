@@ -147,6 +147,8 @@ const click = async (el) => {
 const byText = (tag, text) => [...document.querySelectorAll(tag)].find((el) => (el.textContent || '').trim() === text);
 
 const root = ReactDOMClient.createRoot(document.getElementById('app'));
+/* 重挂载测试会换一个 root，后面的测试要能卸掉当前那个 */
+let activeRoot = root;
 await act(async () => { root.render(React.createElement(registered[0].Component)); });
 await flush(60);
 
@@ -1215,10 +1217,11 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
     await flush(80);
   }
   const beforeRaw = win.localStorage.getItem('dsh-junimo-pet:v1');
-  win.localStorage.setItem(
-    'dsh-junimo-pet:v1',
-    JSON.stringify(Object.assign({}, prefsNow(), { aiProvider: '', aiModel: '' })),
-  );
+  /* 插件会把 store 里的 prefs 写回 localStorage（卡片/便签的开合状态），
+     所以清模型必须两处一起清，否则会被写回去 */
+  const cleared = Object.assign({}, prefsNow(), { aiProvider: '', aiModel: '', talk: false });
+  win.localStorage.setItem('dsh-junimo-pet:v1', JSON.stringify(cleared));
+  win.__junimoTestHooks.put({ prefs: Object.assign({}, win.__junimoTestHooks.peek().prefs, { aiProvider: '', aiModel: '' }) });
   await openMenu();
   await click(menuBtn('便签'));
   await flush(150);
@@ -2557,6 +2560,7 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
     root.unmount();
   });
   const root3 = ReactDOMClient.createRoot(document.getElementById('app'));
+  activeRoot = root3;
   await act(async () => {
     root3.render(React.createElement(registered[0].Component));
   });
@@ -2577,6 +2581,93 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   const hitCard =
     pet.x + pet.size > left && left + 300 > pet.x && pet.y + pet.size > top && top + 120 > pet.y;
   check(!hitCard, '33 宠物没有压在卡片上', JSON.stringify([pet.x, pet.y, left, top]));
+}
+
+/* 34. 关掉 DSH 前没关的卡片/便签，重启后自己回来（不是悬停才浮现） */
+{
+  const T = win.__junimoTestHooks;
+  /* 上一次会话：卡片开着、位置 300/200、便签也开着 */
+  const prefs = Object.assign({}, T.peek().prefs, {
+    cardOpen: true,
+    cardLeft: 300,
+    cardTop: 200,
+    noteOpen: true,
+    roam: false,
+    still: true,
+    talk: true,
+    aiProvider: 'p',
+    aiModel: 'm',
+  });
+  win.localStorage.setItem('dsh-junimo-pet:v1', JSON.stringify(prefs));
+  T.put({ prefs, seatId: 'sess-keep', recaps: {}, dialog: null, talkCard: null, pinnedUntil: 0, dismissedAt: 0, closedAt: 0 });
+  T.putRecap('sess-keep', { at: Date.now(), title: '会话 K', line: '重启后应该自己出现', points: [] });
+
+  /* 重新挂载 = 重启（没有鼠标悬停） */
+  await act(async () => {
+    activeRoot.unmount();
+  });
+  const root4 = ReactDOMClient.createRoot(document.getElementById('app'));
+  activeRoot = root4;
+  await act(async () => {
+    root4.render(React.createElement(registered[0].Component));
+  });
+  await flush(240);
+
+  const card = document.querySelector('.jp-dlg:not(.jp-dlg-extra)');
+  const shownNow = Boolean(card) && !String(card.className).includes('jp-dlg-hidden');
+  check(shownNow, '34 没关掉的摘要卡片重启后直接显示（不用悬停）', card ? card.className : 'no card');
+  const left = card ? parseFloat(card.style.left) : NaN;
+  const top = card ? parseFloat(card.style.top) : NaN;
+  check(left === 300 && top === 200, '34 卡片回到原来的位置', JSON.stringify([left, top]));
+
+  const note = document.querySelector('.jp-note');
+  check(Boolean(note), '34 没关掉的便签重启后也在');
+
+  const T2 = win.__junimoTestHooks;
+  /* 没拖过也要记位置：自动摆放的位置防抖后落盘 */
+  await flush(800);
+  check(typeof T2.peek().prefs.cardLeft === 'number', '34 自动摆放的位置也会存下来', String(T2.peek().prefs.cardLeft));
+  /* 重启时真正走的是 loadPrefs：单独验一遍，否则「只写不读」这种 bug 测不出来 */
+  const reloaded = T2.reloadPrefs();
+  check(
+    reloaded.cardLeft === 300 && reloaded.cardTop === 200,
+    '34 重启能从 localStorage 读回卡片位置',
+    JSON.stringify([reloaded.cardLeft, reloaded.cardTop]),
+  );
+  check(reloaded.cardOpen === true, '34 重启能读回「卡片开着」', String(reloaded.cardOpen));
+  check(reloaded.noteOpen === true, '34 重启能读回「便签开着」', String(reloaded.noteOpen));
+  check(T2.peek().pinnedUntil > Date.now() + 3600_000, '34 重启后卡片被钉住（不是悬停才出现）', String(T2.peek().pinnedUntil));
+
+  const stored = JSON.parse(win.localStorage.getItem('dsh-junimo-pet:v1') || '{}');
+  check(stored.cardOpen === true && stored.noteOpen === true, '34 开合状态留在 prefs 里', JSON.stringify([stored.cardOpen, stored.noteOpen]));
+
+  /* 关掉之后重启就不该再自己冒出来 */
+  const closeBtn = card ? card.querySelector('.jp-dlg-x') : null;
+  if (closeBtn) await click(closeBtn);
+  await flush(160);
+  const hiddenAfterClose = !document.querySelector('.jp-dlg:not(.jp-dlg-hidden)');
+  check(hiddenAfterClose, '34 点叉号关掉卡片');
+  const afterClose = JSON.parse(win.localStorage.getItem('dsh-junimo-pet:v1') || '{}');
+  check(afterClose.cardOpen === false, '34 关掉后记成 false', JSON.stringify(afterClose.cardOpen));
+}
+
+/* 35. 从没拖过卡片，也要记住它摆在哪儿（下次重启回到这儿） */
+{
+  const T = win.__junimoTestHooks;
+  const cleared = Object.assign({}, T.peek().prefs, { cardLeft: null, cardTop: null });
+  T.put({ prefs: cleared });
+  win.localStorage.setItem('dsh-junimo-pet:v1', JSON.stringify(cleared));
+  /* 动一下宠物让卡片重新摆位，然后等防抖写盘 */
+  T.put({ prefs: Object.assign({}, cleared, { x: (cleared.x || 0) + 7 }) });
+  await flush(900);
+  const p = T.peek().prefs;
+  check(
+    typeof p.cardLeft === 'number' && typeof p.cardTop === 'number',
+    '35 没拖过也会把卡片位置存下来',
+    JSON.stringify([p.cardLeft, p.cardTop]),
+  );
+  const stored = JSON.parse(win.localStorage.getItem('dsh-junimo-pet:v1') || '{}');
+  check(typeof stored.cardLeft === 'number', '35 位置真的写进了 localStorage', String(stored.cardLeft));
 }
 
 const failed = results.filter((r) => !r.ok);
