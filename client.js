@@ -919,6 +919,10 @@ window.__ModuleLoader__.load({
       star: { frames: SHEET.star, ms: STAR_MS },
     };
     const ONE_SHOT = { wave: true, cheer: true, stretch: true };
+    /* 漫游途中偶尔插一个官方动作（伸懒腰 / 欢呼）：别太频繁，40 秒内最多一次，
+       而且只在没朝上走的时候——朝上是背对观众的，做动作看不见 */
+    const ROAM_IDLE_GAP_MS = 40_000;
+    const ROAM_IDLE_CHANCE = 0.45;
 
     function toPixels(rows) {
       const pixels = [];
@@ -3076,6 +3080,31 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
 
         /* ---- 漫游：全屏范围，一段方向走 3–9 步，永不越界 ---- */
         const roamRef = React.useRef({ dir: 'down', remain: 0 });
+        /* 漫游途中的「站住做个动作」：朝上不做（背对观众），40 秒内最多一次 */
+        const roamIdleAt = React.useRef(0);
+        /* 做动作的这段时间原地不动：动作占几拍就停几拍，做完接着走 */
+        const roamPauseUntil = React.useRef(0);
+        const tryRoamIdle = (dir, rand) => {
+          const roll = typeof rand === 'function' ? rand : Math.random;
+          if (dir === 'up') return false;
+          if (Date.now() - roamIdleAt.current < ROAM_IDLE_GAP_MS) return false;
+          if (roll() >= ROAM_IDLE_CHANCE) return false;
+          const name = roll() < 0.5 ? 'stretch' : 'cheer';
+          const spec = ANIM_SETS[name] || { frames: ['x'], ms: FRAME_MS, loops: 1 };
+          roamIdleAt.current = Date.now();
+          roamPauseUntil.current = Date.now() + spec.frames.length * spec.ms * (spec.loops || 1) + FRAME_MS;
+          playSprite(name, dir === 'left');
+          return true;
+        };
+        roamIdleProbe = {
+          try: tryRoamIdle,
+          reset: () => {
+            roamIdleAt.current = 0;
+          },
+          pauseLeft: () => Math.max(0, roamPauseUntil.current - Date.now()),
+          gap: ROAM_IDLE_GAP_MS,
+          chance: ROAM_IDLE_CHANCE,
+        };
         React.useEffect(() => {
           if (!prefs.roam || prefs.still) return undefined;
           const STEP = 20;
@@ -3088,6 +3117,8 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
             /* 提醒卡片在场时先别动：卡片跟着宠物走，动了会晃 */
             if (cur.dialog && cur.dialog.kind === 'alert') return;
             if (hover) return;
+            /* 正在做动作：站住别滑，不然像在地板上擦过去 */
+            if (Date.now() < roamPauseUntil.current) return;
             if (now.x == null || now.y == null) return;
             const m = 4;
             const maxX = Math.max(m, window.innerWidth - now.size - m);
@@ -3136,6 +3167,8 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
               dir = picked;
               roamRef.current.dir = dir;
               roamRef.current.remain = 3 + Math.floor(Math.random() * 7);
+              /* 转个方向的时候顺势站住做个动作，做完继续走 */
+              if (tryRoamIdle(dir)) return;
               next = at(dir, now.x, now.y);
             }
             roamRef.current.remain -= 1;
@@ -4841,6 +4874,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
      * ------------------------------------------------------------------ */
     /* 测试用快照（只有组件渲染时才会写） */
     let roamObstaclesProbe = null;
+    let roamIdleProbe = null;
 
     const NOTE_KEY = 'dsh-junimo-pet:note:v1';
 
@@ -6496,6 +6530,10 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
             placeCard: (pet, w, h, deco) => placeCardNear(pet, w, h, 8, null, deco),
             loadStoredRecaps: () => loadRecaps(store.get().prefs.keep, store.get().prefs.keepCount),
             obstacles: () => (roamObstaclesProbe ? roamObstaclesProbe() : []),
+            roamIdle: (dir, rand) => (roamIdleProbe ? roamIdleProbe.try(dir, rand) : false),
+            roamIdleReset: () => (roamIdleProbe ? roamIdleProbe.reset() : null),
+            roamIdleSpec: () => (roamIdleProbe ? { gap: roamIdleProbe.gap, chance: roamIdleProbe.chance } : null),
+            roamIdlePause: () => (roamIdleProbe && roamIdleProbe.pauseLeft ? roamIdleProbe.pauseLeft() : 0),
             /* 模拟一次「重启」：重新从 localStorage 读 prefs */
             reloadPrefs: () => {
               const prefs = loadPrefs();

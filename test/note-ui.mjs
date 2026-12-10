@@ -2127,6 +2127,65 @@ await flush();
     check(Boolean(spec) && spec.loops === 1, '31 伸懒腰只跑一遍', JSON.stringify(spec));
   }
 
+  /* 漫游途中偶尔插一个官方动作（伸懒腰 / 欢呼）：朝上不做、40 秒最多一次 */
+  {
+    T.roamIdleReset();
+    check(T.roamIdle('up', () => 0) === false, '31 朝上走时不插动作（背对观众，看不见）');
+    const spec = T.roamIdleSpec();
+    check(Boolean(spec) && spec.gap >= 30000, '31 两次动作之间至少隔 30 秒', JSON.stringify(spec));
+    check(Boolean(spec) && spec.chance <= 0.5, '31 触发概率不到一半（不能频繁）', JSON.stringify(spec));
+
+    T.roamIdleReset();
+    check(T.roamIdle('down', () => 0.9) === false, '31 掷不中就照常走');
+
+    T.roamIdleReset();
+    const first = T.roamIdle('down', () => 0);
+    check(first === true, '31 掷中了就站住做个动作');
+    check(
+      ['stretch', 'cheer'].includes(T.peek().sprite && T.peek().sprite.name),
+      '31 用的是官方动作（伸懒腰 / 欢呼）',
+      JSON.stringify(T.peek().sprite),
+    );
+    check(T.roamIdle('down', () => 0) === false, '31 刚做完不会马上再来一次（冷却）');
+
+    /* 朝左时动作要镜像 */
+    T.roamIdleReset();
+    let pick = 0;
+    const seq = () => (pick++ === 0 ? 0.1 : 0.9);
+    check(T.roamIdle('left', seq) === true && T.peek().sprite.name === 'cheer', '31 两种动作都会用', JSON.stringify(T.peek().sprite));
+    check(T.peek().sprite.mirror === true, '31 朝左时动作镜像');
+    T.roamIdleReset();
+  }
+
+  /* 做动作的这段时间原地不动（跨过好几拍），做完接着走 */
+  {
+    setPrefs({ roam: true, still: false, x: 360, y: 280 });
+    await flush(120);
+    T.roamIdleReset();
+    let pick = 0;
+    const toCheer = () => (pick++ === 0 ? 0.1 : 0.9);
+    const fired = T.roamIdle('down', toCheer);   /* 0.1 掷中，0.9 选欢呼（约 2.7 秒） */
+    check(fired === true && T.peek().sprite.name === 'cheer', '31 漫游中会站住欢呼一下', JSON.stringify(T.peek().sprite));
+    const pause = T.roamIdlePause();
+    check(pause >= 1200, '31 做动作的这段时间算作「站住」（够跨过一拍漫游）', String(pause));
+    const held = { x: T.peek().prefs.x, y: T.peek().prefs.y };
+    await flush(1000);   /* 中间会有一拍漫游，应该被按住 */
+    check(
+      T.peek().prefs.x === held.x && T.peek().prefs.y === held.y,
+      '31 做动作时不挪窝',
+      JSON.stringify({ held, now: [T.peek().prefs.x, T.peek().prefs.y] }),
+    );
+    await flush(1600);
+    check(
+      T.peek().prefs.x !== held.x || T.peek().prefs.y !== held.y,
+      '31 动作做完继续漫游',
+      JSON.stringify({ held, now: [T.peek().prefs.x, T.peek().prefs.y] }),
+    );
+    T.roamIdleReset();
+    setPrefs({ roam: false, still: false, x: 300, y: 300 });
+    await flush(120);
+  }
+
   /* 打开后真的会走，而且不会走出屏幕 */
   setPrefs({ roam: true, still: false, x: 400, y: 300 });
   await flush(60);
