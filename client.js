@@ -3803,11 +3803,14 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           setCardBox((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
         });
 
-        /* 卡片尺寸变了（折叠↔展开）：贴着下边缘的保持底边不动，其余保持顶边不动，
-           这样折叠再展开会回到原位，跟便签一样 */
-        /* 记「上一帧卡片实际画在哪、多高」。高度变化时以它为准保住底边：
-           不能拿 dlgPos 算——自动摆放的 dlgPos 已经按新高度重算过，
-           再叠一次「补偿」就会多跳一个高度差（贴底展开时往上窜的元凶）。 */
+        /* 卡片尺寸变了（折叠↔展开）：贴下半区的保持底边不动，上半区保持顶边不动，
+           折叠再展开要回到原位，跟便签一个逻辑。
+
+           两个坑都踩过，所以这么写：
+           1) 基准不能用 dlgPos——自动摆放已经按新高度重算过，再补偿一次会多跳一个高度差；
+              要用「上一帧卡片实际画在哪」。
+           2) 这个基准必须每次渲染都刷新：补偿生效后的新位置要被下一帧记住，
+              否则下一次折叠会拿旧 top 再算一遍，卡片一轮一轮往下漂。 */
         const lastCardBox = React.useRef(null);
         React.useLayoutEffect(() => {
           const h = cardBox.h || 120;
@@ -3827,7 +3830,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
             yieldFlash();
             setCardPos({ left: shown.left, top });
           }
-        }, [cardBox.h, dlgKey]);
+        });
 
         /* 布局裁决：只在这里保证「不溢出屏幕、不互相遮挡」。
            每次渲染后检查，违反就修一处然后重新渲染，最多两轮就收敛。
