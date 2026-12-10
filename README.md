@@ -443,10 +443,10 @@ junimo-pet/
 ## 测试
 
 ```bash
-node test/nudge-timeline.mjs    # 33 项断言：提醒时机、气泡、卡片
-node test/excerpt-budget.mjs    # 24 项断言：摘录预算、动作台账、脱敏
+node test/nudge-timeline.mjs    # 33 项断言：提醒时机、气泡、卡片、回复完成卡片
+node test/excerpt-budget.mjs    # 22 项断言：摘录预算、动作台账、脱敏
 node test/organize.mjs          # 36 项断言：整理接口、JSON 容错、本地时间、日期滑移、全天判定（假模型，不联网）
-node test/note-ui.mjs           # 373 项断言：面板拖动/缩放/分隔、折叠方向与钉边位置、排序、合并、清空确认、Markdown 复制、编辑（含时间）、整块记事、全天倒计时、悬停气泡、卡片翻页/复制/停重试、卡片摆放与拖拽、动作帧与漫游、归位落点、跟随与避让、右键菜单（可选，需 jsdom）
+node test/note-ui.mjs           # 406 项断言：面板拖动/缩放/分隔、折叠方向与钉边位置、排序、合并、清空确认、Markdown 复制、编辑（含时间）、整块记事、全天倒计时、悬停气泡、卡片翻页/复制/停重试、卡片摆放与拖拽、动作帧与漫游、归位落点、跟随与避让、右键菜单（可选，需 jsdom）
 ```
 
 `note-ui.mjs` 需要 `jsdom` / `react` / `react-dom`（`npm i --no-save jsdom react@18 react-dom@18`）；装不上会打印 SKIP 并以 0 退出，不影响其他测试。
@@ -454,6 +454,8 @@ node test/note-ui.mjs           # 373 项断言：面板拖动/缩放/分隔、�
 `nudge-timeline.mjs` 用同步假时钟驱动真实 `client.js`，将 90 秒和 4 分钟压缩到毫秒级，覆盖审批提醒、卡住提醒、长任务不误报、提醒撤回与卡片恢复等场景。
 
 `excerpt-budget.mjs` 从 `host.js` 里切出纯函数直接跑，验证预算不超、最新一轮保留，以及**脱敏不误伤**——「token 的过期时间要改成 30 分钟」这种正常技术讨论必须原样通过。
+
+功能清单、测试分层、变异验证和真机手测清单见 [docs/TEST-PLAN.md](docs/TEST-PLAN.md)。
 
 ---
 
