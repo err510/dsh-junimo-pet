@@ -82,6 +82,8 @@ let reply = {
   notes: ['今天下雨了，睡得很好'],
 };
 /* 宿主推给客户端的命令（junimo_emote 走这里） */
+let toolState = false;
+const toolCalls = [];
 let commandQueue = [];
 let commandSeq = 0;
 globalThis.fetch = (url, init) => {
@@ -91,6 +93,15 @@ globalThis.fetch = (url, init) => {
     commandQueue = [];
     commandSeq += items.length;
     return Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true, seq: commandSeq, items }) });
+  }
+  /* 「主动表情」开关：单独记录，别混进 /organize 的调用记录 */
+  if (target.indexOf('/tool') >= 0) {
+    const method = (init && init.method) || 'GET';
+    if (method === 'POST') {
+      toolState = init && init.body ? JSON.parse(init.body).emote === true : false;
+      toolCalls.push(toolState);
+    }
+    return Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true, emote: toolState }) });
   }
   /* 模型列表单独给一份，别混进 /organize 的调用记录 */
   if (target.indexOf('/models') >= 0) {
@@ -2054,6 +2065,27 @@ await flush();
     check(Boolean(rc) && rc[1] === 3 && rc[2] === 5, '31 尖角逐行变宽', JSON.stringify(rc && rc.slice(0, 4)));
     check(Boolean(rc) && rc.length === 19, '31 星星是 19 行（含尖角三行）', JSON.stringify(rc && rc.length));
     check(Boolean(rc) && rc[rc.length - 1] > 1, '31 星星最下面一行不是尖角', JSON.stringify(rc && rc[rc.length - 1]));
+  }
+
+  /* 「主动表情」开关：默认关；关着时宿主那边根本不注册 junimo_emote，不花 token */
+  {
+    const row = () => document.querySelector('[data-jp-emote-tool]');
+    await openMenu();
+    check(Boolean(row()), '31 菜单里有「主动表情」');
+    check(row() && row().getAttribute('aria-checked') === 'false', '31 主动表情默认是关的', row() && row().getAttribute('aria-checked'));
+    check(row() && (row().textContent || '').indexOf('主动表情') === 0, '31 选项名和菜单其他项一个调子', row() && row().textContent);
+    if (row()) row().dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+    await flush(80);
+    check(toolCalls.length === 1 && toolCalls[0] === true, '31 打开时告诉宿主注册工具', JSON.stringify(toolCalls));
+    await openMenu();
+    check(row() && row().getAttribute('aria-checked') === 'true', '31 打开后显示开着', row() && row().getAttribute('aria-checked'));
+    if (row()) row().dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+    await flush(80);
+    check(toolCalls.length === 2 && toolCalls[1] === false, '31 再点一次告诉宿主注销工具', JSON.stringify(toolCalls));
+    await openMenu();
+    check(row() && row().getAttribute('aria-checked') === 'false', '31 关掉后显示关着');
+    document.body.dispatchEvent(new win.MouseEvent('pointerdown', { bubbles: true }));
+    await flush(40);
   }
 
   /* 官方 stretch：空闲时偶尔伸个懒腰 */

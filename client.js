@@ -1579,6 +1579,8 @@ window.__ModuleLoader__.load({
         test: '试听提醒',
         color: '颜色',
         mood: '心情气泡',
+        emote: '主动表情',
+        emoteHint: '让模型在合适的时候主动做个表情、留一句话（关心你、待办快到期……）。默认关；关着的时候这个工具不会注册，不花任何 token',
         still: '静止',
         roam: '漫游',
         roamHint: '在屏幕范围内随机走动（提醒卡片出现时会停下）',
@@ -1607,6 +1609,8 @@ window.__ModuleLoader__.load({
         test: 'Test chirp',
         color: 'Colour',
         mood: 'Mood bubble',
+        emote: 'Reactive emote',
+        emoteHint: 'Let the model make the pet react on its own (comfort you, nudge about due todos…). Off by default; while off the tool is never registered, so it costs no tokens',
         still: 'Hold still',
         roam: 'Roam',
         roamHint: 'Wander around the screen (pauses while a reminder is up)',
@@ -2799,6 +2803,41 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
         .catch(() => {});
     }
 
+    /* 「主动表情」开关归宿主管（工具注册在宿主那边），这里只负责读和写 */
+    function loadEmoteTool() {
+      if (typeof fetch !== 'function') return Promise.resolve(false);
+      let request;
+      try {
+        request = fetch(HOST_API + '/tool', { headers: { accept: 'application/json' } });
+      } catch (error) {
+        return Promise.resolve(false);
+      }
+      if (!request || typeof request.then !== 'function') return Promise.resolve(false);
+      return request
+        .then((res) => (res && res.ok ? res.json() : null))
+        .then((data) => Boolean(data && data.emote === true))
+        .catch(() => false);
+    }
+
+    function saveEmoteTool(on) {
+      if (typeof fetch !== 'function') return Promise.resolve(false);
+      let request;
+      try {
+        request = fetch(HOST_API + '/tool', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ emote: Boolean(on) }),
+        });
+      } catch (error) {
+        return Promise.resolve(false);
+      }
+      if (!request || typeof request.then !== 'function') return Promise.resolve(false);
+      return request
+        .then((res) => (res && res.ok ? res.json() : null))
+        .then((data) => Boolean(data && data.emote === true))
+        .catch(() => Boolean(on));
+    }
+
     /* the model catalogue, straight from the host (no request is made until
        the menu is actually open) */
     let modelsCache = null;
@@ -3652,6 +3691,17 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           window.setTimeout(() => setReturning(false), 820);
         };
 
+        /* 开机读一次「主动表情」开关：真身存在宿主那边 */
+        React.useEffect(() => {
+          let alive = true;
+          loadEmoteTool().then((on) => {
+            if (alive && store.get().emoteTool !== on) store.set({ emoteTool: on });
+          });
+          return () => {
+            alive = false;
+          };
+        }, []);
+
         /* 重启恢复：摘要卡片回到上次的位置，宠物自己站到卡片旁边
            （和漫游关掉时同一套逻辑），而不是把卡片挪到宠物那儿 */
         const bootPlaced = React.useRef(false);
@@ -4401,6 +4451,27 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                   },
                   h('span', null, copy.mood),
                   h('span', { className: 'jp-menu-value' }, prefs.mood ? copy.on : copy.off),
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    role: 'menuitemcheckbox',
+                    'data-jp-emote-tool': '',
+                    'aria-checked': state.emoteTool ? 'true' : 'false',
+                    title: copy.emoteHint,
+                    onClick: () => {
+                      const next = !store.get().emoteTool;
+                      /* 先动界面，再告诉宿主；宿主回什么就以什么为准 */
+                      store.set({ emoteTool: next });
+                      saveEmoteTool(next).then((actual) => {
+                        if (store.get().emoteTool !== actual) store.set({ emoteTool: actual });
+                      });
+                      setMenuOpen(false);
+                    },
+                  },
+                  h('span', null, copy.emote),
+                  h('span', { className: 'jp-menu-value' }, state.emoteTool ? copy.on : copy.off),
                 ),
                 h(
                   'button',
@@ -5920,6 +5991,8 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         dialog: null,
         /* 对话卡片：模型通过 junimo_emote 带 note 写进来的内容，和提醒卡片分开存 */
         talkCard: null,
+        /* 「主动表情」开关（宿主那边注册工具用，这里只是显示状态） */
+        emoteTool: false,
         recaps: loadRecaps(prefs.keep, prefs.keepCount),
         seatId: null,
         pinnedUntil: 0,

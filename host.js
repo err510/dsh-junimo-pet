@@ -10,7 +10,53 @@
  * to `ctx.llm`.
  */
 
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
 export const API_PREFIX = '/api/junimo-pet';
+
+/* 「主动表情」（junimo_emote 工具）的开关存在宿主这边，不放在浏览器的 localStorage：
+   工具注册是宿主的事，浏览器关着的时候也要维持上一回的状态。
+   两个候选位置，按顺序找一个能写的：DSH_HOME 下最干净；插件目录兜底（本地装的包一定可写） */
+const STATE_NAME = 'emote-tool.json';
+const STATE_DIRS = [
+  path.join(process.env.DSH_HOME || path.join(os.homedir(), '.dsh'), 'junimo-pet'),
+  path.join(path.dirname(new URL(import.meta.url).pathname), '.state'),
+];
+/* 测试可以指到别处，避免写到真的 ~/.dsh 里 */
+if (process.env.JUNIMO_PET_TOOL_STATE) STATE_DIRS.unshift(path.dirname(process.env.JUNIMO_PET_TOOL_STATE) || '.');
+
+function stateFiles() {
+  const files = STATE_DIRS.map((dir) => path.join(dir, STATE_NAME));
+  if (process.env.JUNIMO_PET_TOOL_STATE) files[0] = process.env.JUNIMO_PET_TOOL_STATE;
+  return files;
+}
+
+function readEmoteTool() {
+  for (const file of stateFiles()) {
+    try {
+      const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+      return data && data.emote === true;
+    } catch (error) {
+      /* 换下一个位置 */
+    }
+  }
+  return false;
+}
+
+function writeEmoteTool(on) {
+  for (const file of stateFiles()) {
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, JSON.stringify({ emote: Boolean(on) }), 'utf8');
+      return true;
+    } catch (error) {
+      /* 换下一个位置：写不了也不能让开关失效，内存里的状态还算数 */
+    }
+  }
+  return false;
+}
 
 const MAX_QUEUE = 24;
 /* The whole excerpt is budgeted once, in characters. Every turn is clipped and
@@ -588,6 +634,10 @@ const SYSTEM_PROMPT = [
 export function createJunimoHost(ctx, config) {
   const queue = [];
   let seq = 0;
+  /* 主动表情：默认关。关着的时候这个工具根本不注册——它不出现在工具列表里，
+     模型的上下文里就没有它，也就不会为它花任何一个 token */
+  let emoteToolOn = readEmoteTool();
+  let toolOff = null;
 
   const push = (command) => {
     seq += 1;
@@ -747,6 +797,17 @@ export function createJunimoHost(ctx, config) {
         const models = await listModels(ctx);
         return sendJson(res, 200, { ok: true, models });
       }
+      if (method === 'GET' && (tail === '/tool' || tail === '/tool/')) {
+        return sendJson(res, 200, { ok: true, emote: emoteToolOn });
+      }
+      if (method === 'POST' && (tail === '/tool' || tail === '/tool/')) {
+        const body = await readJson(req);
+        const next = body && body.emote === true;
+        emoteToolOn = next;
+        writeEmoteTool(next);
+        applyEmoteTool();
+        return sendJson(res, 200, { ok: true, emote: emoteToolOn });
+      }
       if (method === 'GET' && (tail === '/health' || tail === '/health/')) {
         return sendJson(res, 200, { ok: true, llm: Boolean(currentRoute(ctx)) });
       }
@@ -762,14 +823,23 @@ export function createJunimoHost(ctx, config) {
     }
   };
 
-  const registerTools = () => {
-    const tools = typeof ctx.get === 'function' ? ctx.get('tools') : null;
-    if (!tools || typeof tools.register !== 'function') return null;
-    return tools.register(
+  const dropTool = () => {
+    if (!toolOff) return;
+    const off = toolOff;
+    toolOff = null;
+    try {
+      off();
+    } catch (error) {
+      /* ignore */
+    }
+  };
+
+  const registerEmoteTool = (tools) =>
+    tools.register(
       {
         name: 'junimo_emote',
         description:
-          'Make the Stardew Valley Junimo pet in the corner react. Use it at genuinely notable moments (a bug found, a task finished, something surprising) — not after every message. The pet shows the emote and may chirp.',
+          'Make the Stardew Valley Junimo pet in the corner react. Reach for it when it genuinely helps: the user seems tired or frustrated (comfort them), a todo in the note is about to come due (nudge them), a task just finished, something surprising happened. Not after every message — once per meaningful moment at most. The pet shows the emote bubble and may chirp; `note` leaves a one-line caption beside it.',
         parameters: {
           type: 'object',
           properties: {
@@ -812,11 +882,37 @@ export function createJunimoHost(ctx, config) {
       },
       {},
     );
+
+  /* 开关变了就立刻生效：开 → 注册；关 → 注销（工具列表里没有它 = 不占 token） */
+  const applyEmoteTool = () => {
+    const tools = typeof ctx.get === 'function' ? ctx.get('tools') : null;
+    if (!tools || typeof tools.register !== 'function') {
+      dropTool();
+      return false;
+    }
+    if (emoteToolOn && !toolOff) {
+      try {
+        const off = registerEmoteTool(tools);
+        toolOff = typeof off === 'function' ? off : null;
+      } catch (error) {
+        toolOff = null;
+        return false;
+      }
+    } else if (!emoteToolOn) {
+      dropTool();
+    }
+    return emoteToolOn;
   };
 
   return {
     route: { kind: 'prefix', path: API_PREFIX, handler },
-    registerTools,
+    /* index.js 在 apply 里调一次；返回的是「插件卸载时把工具摘掉」 */
+    registerTools: () => {
+      applyEmoteTool();
+      return dropTool;
+    },
     push,
+    /* 给测试用：直接看/改开关 */
+    emoteToolOn: () => emoteToolOn,
   };
 }
