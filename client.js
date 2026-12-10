@@ -2277,19 +2277,50 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
        以前用 placeNear 的「整块放得下才用」规则：卡片宽 300 而宠物在右边，
        居中摆会超出右边 8px 内缩线 → 四个方向全判失败 → 掉进兜底分支，
        看起来就是「明明还有空隙却突然换位置」。 */
-    function placeCardNear(pet, width, height, gap, avoid) {
+    /* 祝尼魔头顶挂着的东西：表情气泡（朝上时）和欢呼的星星。
+       卡片摆到宠物的上方时得给它们留出空间，不然会糊在气泡/星星上。 */
+    function decoBoxes(pet) {
+      const out = [];
+      if (typeof document === 'undefined' || !pet) return out;
+      const els = document.querySelectorAll('.jp-bubble-svg, .jp-star');
+      for (let i = 0; i < els.length; i += 1) {
+        const r = els[i].getBoundingClientRect ? els[i].getBoundingClientRect() : null;
+        if (!r || !r.width || !r.height) continue;
+        out.push({ left: r.left, top: r.top, width: r.width, height: r.height, right: r.right, bottom: r.bottom });
+      }
+      return out;
+    }
+
+    function placeCardNear(pet, width, height, gap, avoid, deco) {
       const vw = window.innerWidth || 1024;
       const vh = window.innerHeight || 768;
       const g = gap == null ? 8 : gap;
       const clampX = (left) => Math.min(Math.max(0, left), Math.max(0, vw - width));
       const cx = pet.left + pet.width / 2 - width / 2;
       const below = pet.bottom + g;
-      const above = pet.top - g - height;
-      /* avoid：宠物被挤开之前的「家」。卡片别摆到那儿，否则宠物永远回不去 */
+      /* 头顶挂着气泡/星星时，上沿要退到它们上面去，否则卡片会糊在气泡上 */
+      let ceiling = Infinity;
+      if (deco) {
+        for (let i = 0; i < deco.length; i += 1) {
+          const d = deco[i];
+          if (d.bottom <= pet.top + 4) ceiling = Math.min(ceiling, d.top);
+        }
+      }
+      const above = Math.min(pet.top - g - height, ceiling - g - height);
+      /* avoid：宠物被挤开之前的「家」。卡片别摆到那儿，否则宠物永远回不去。
+         deco：头顶的气泡/星星，摆到上方时不能压住它们 */
       const hits = (top) => {
-        if (!avoid) return false;
         const left = clampX(cx);
-        return left < avoid.right && avoid.left < left + width && top < avoid.bottom && avoid.top < top + height;
+        if (avoid && left < avoid.right && avoid.left < left + width && top < avoid.bottom && avoid.top < top + height) {
+          return true;
+        }
+        if (deco) {
+          for (let i = 0; i < deco.length; i += 1) {
+            const d = deco[i];
+            if (left < d.right && d.left < left + width && top < d.bottom && d.top < top + height) return true;
+          }
+        }
+        return false;
       };
       if (below + height <= vh && !hits(below)) return { left: clampX(cx), top: below, side: 'down' };
       if (above >= 0 && !hits(above)) return { left: clampX(cx), top: above, side: 'up' };
@@ -3704,7 +3735,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           setCardBox((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
           /* 卡片别摆到宠物被挤开前的「家」上，否则它永远回不去 */
           const homeBox = homeSpot.current;
-          const pos = placeCardNear(anchor, w, h, 8, homeBox);
+          const pos = placeCardNear(anchor, w, h, 8, homeBox, decoBoxes(anchor));
 
           /* 位置没变就别 setState：dlg 每次渲染都是新对象，会把这个 effect
              重新叫起来，白白多渲染一轮 */
@@ -3737,6 +3768,9 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
               right: pet.left + pet.width,
               bottom: pet.top + pet.height,
             });
+            /* 头顶的气泡和星星也算障碍：提醒卡片放上方时不许压住它们 */
+            const deco = decoBoxes(pet);
+            for (let i = 0; i < deco.length; i += 1) occupied.push(deco[i]);
           }
           const next = {};
           extras.forEach((ex) => {
@@ -3897,6 +3931,20 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
               }
             }
           }
+          /* 2b) 卡片压住头顶的表情气泡/星星 → 把卡片让开（提醒卡片在 extras 布局里已经避让） */
+          {
+            const shownCard = cardBoxNow();
+            const petNow = petRect();
+            const deco = decoBoxes(petNow);
+            if (shownCard && petNow && deco.length && deco.some((d) => overlaps(shownCard, d))) {
+              const alt = placeCardNear(petNow, shownCard.width, shownCard.height, 8, homeSpot.current, deco);
+              if (alt && (alt.left !== shownCard.left || alt.top !== shownCard.top)) {
+                setCardPos({ left: alt.left, top: alt.top });
+                return;
+              }
+            }
+          }
+
           /* 3) 互相遮挡 → 宠物优先让到卡片上/下方 */
           if (raw && now.x != null && now.y != null) {
             const card = { left: raw.left, top: raw.top, width: w, height: h, right: raw.left + w, bottom: raw.top + h };
@@ -3914,7 +3962,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                 return;
               }
               /* 宠物实在没地方去，就把卡片挪到另一边 */
-              const alt = placeCardNear(petRect(), w, h);
+              const alt = placeCardNear(petRect(), w, h, 8, null, decoBoxes(pet));
               if (alt && (alt.left !== raw.left || alt.top !== raw.top)) {
                 setCardPos({ left: alt.left, top: alt.top });
               }
@@ -6231,7 +6279,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
               store.set({ recaps: pushRecap(now.recaps, String(id), entry, now.prefs.keep, now.prefs.keepCount) });
             },
             reach: () => (reachProbe.current ? reachProbe.current() : false),
-            placeCard: (pet, w, h) => placeCardNear(pet, w, h),
+            placeCard: (pet, w, h, deco) => placeCardNear(pet, w, h, 8, null, deco),
             loadStoredRecaps: () => loadRecaps(store.get().prefs.keep, store.get().prefs.keepCount),
             obstacles: () => (roamObstaclesProbe ? roamObstaclesProbe() : []),
             /* 模拟一次「重启」：重新从 localStorage 读 prefs */

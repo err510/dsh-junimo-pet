@@ -1814,6 +1814,27 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
     check(loose.side === 'down', '30 下方还放得下就留在下方（不会因为余量小就跳）', JSON.stringify(loose));
     const leftEdge = place(petAt(0, 300), 300, 120);
     check(leftEdge.left >= 0 && leftEdge.left + 300 <= vw, '30 贴左边时也不越界', JSON.stringify(leftEdge));
+
+    /* 上方有表情气泡/星星时，卡片得让到它们上面去，不能糊在气泡上。
+       宠物贴在屏幕下沿 → 下方放不下，只能去上方 */
+    const abovePet = { left: vw - 496, top: vh - 140, width: 96, height: 96, right: vw - 400, bottom: vh - 44 };
+    const bubble = {
+      left: abovePet.left + 10,
+      top: abovePet.top - 96,
+      width: 76,
+      height: 76,
+      right: abovePet.left + 86,
+      bottom: abovePet.top - 20,
+    };
+    const withDeco = place(abovePet, 300, 120, [bubble]);
+    check(withDeco.side === 'up', '30 下方放不下才去上方', JSON.stringify(withDeco));
+    check(
+      withDeco.top + 120 <= bubble.top,
+      '30 摆到上方时不压住表情气泡/星星',
+      JSON.stringify({ card: [withDeco.top, withDeco.top + 120], deco: [bubble.top, bubble.bottom] }),
+    );
+    const noDeco = place(abovePet, 300, 120);
+    check(noDeco.top > withDeco.top, '30 没有气泡时就在宠物正上方（不白让）', JSON.stringify({ noDeco, withDeco }));
   }
 
   /* 29 状态块里的动作按钮：结构上属于状态块，不是菜单里另起一行 */
