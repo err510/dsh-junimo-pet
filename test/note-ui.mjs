@@ -2086,7 +2086,7 @@ await flush();
     const text = (ask() && ask().textContent) || '';
     check(text.indexOf('当前会话的模型') >= 0, '31 说明里讲清楚用哪个模型', text.slice(0, 80));
     check(text.indexOf('token') >= 0 && text.indexOf('250') >= 0, '31 说明里讲清楚要花多少 token', text.slice(0, 80));
-    check(text.indexOf('插件不会另外调用') >= 0, '31 说明里讲清楚插件不另调模型');
+    check(text.indexOf('而非插件中选择的模型') >= 0, '31 说明里点明不是插件里选的模型');
 
     /* 算了：什么都不变 */
     const noBtn = document.querySelector('[data-jp-emote-no]');
