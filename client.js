@@ -3345,7 +3345,10 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                 kind: 'recap',
               }
             : null);
-        const dlgKey = dlg && dlg.at ? dlg.at : 0;
+        const dlgKind = dlg ? dlg.kind : '';
+        /* 摘要卡片翻页时内容变了但卡片还是那张，key 不能跟着内容变，
+           否则位置会被重置（表现为「翻页卡片乱跑」） */
+        const dlgKey = dlg ? (dlgKind === 'recap' ? 'recap' : 'at' + (dlg.at || 0)) : 0;
 
         /* 同一个会话里往回翻之前几轮的摘要 */
         const shiftRecap = (delta) => {
@@ -3561,7 +3564,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           if (!live) return;
           /* 提醒卡片跟着宠物走；漫游时摘要卡片不跟：位置在卡片出现时冻住，
              否则宠物一边走卡片一边飘，根本没法读 */
-          const follows = dlg.kind === 'alert' || !prefs.roam;
+          const follows = dlgKind === 'alert' || !prefs.roam;
           if (!follows && !roamAnchor.current) roamAnchor.current = live;
           if (follows) roamAnchor.current = null;
           const anchor = follows || !roamAnchor.current ? live : roamAnchor.current;
@@ -3574,7 +3577,42 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           setDlgPos((prev) =>
             prev && prev.left === pos.left && prev.top === pos.top && prev.side === pos.side ? prev : pos,
           );
-        }, [dlg, dlgKey, size, dlgOpen, tick, prefs.x, prefs.y, prefs.roam, cardSize.w, cardSize.h]);
+        }, [dlgKey, dlgKind, size, dlgOpen, tick, prefs.x, prefs.y, prefs.roam, cardSize.w, cardSize.h]);
+
+        /* 每次渲染后都量一次卡片尺寸：高度可能因为折叠、翻页换内容、字体加载而变，
+           不依赖「谁触发了变化」。值没变时 setCardBox 返回原对象，不会自激。 */
+        React.useLayoutEffect(() => {
+          const card = dlgRef.current;
+          if (!card) return;
+          const box = typeof card.getBoundingClientRect === 'function' ? card.getBoundingClientRect() : null;
+          const w = (box && box.width) || card.offsetWidth || 300;
+          const h = (box && box.height) || card.offsetHeight || 120;
+          setCardBox((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
+        });
+
+        /* 卡片尺寸变了（折叠↔展开）：贴着下边缘的保持底边不动，其余保持顶边不动，
+           这样折叠再展开会回到原位，跟便签一样 */
+        const lastCardH = React.useRef(0);
+        React.useLayoutEffect(() => {
+          const h = cardBox.h || 120;
+          const prev = lastCardH.current;
+          if (!prev) {
+            lastCardH.current = h;
+            return;
+          }
+          if (prev === h) return;
+          lastCardH.current = h;
+          const raw = cardPos && cardPos.key === dlgKey ? cardPos : dlgPos;
+          if (!raw) return;
+          const vh = window.innerHeight || 768;
+          const anchoredBottom = raw.top + prev / 2 > vh / 2;
+          if (!anchoredBottom) return;
+          const top = clampIn(raw.top + prev - h, 0, Math.max(0, vh - h));
+          if (top !== raw.top) {
+            yieldFlash();
+            setCardPos({ key: dlgKey, left: raw.left, top });
+          }
+        }, [cardBox.h, dlgKey]);
 
         /* 布局裁决：只在这里保证「不溢出屏幕、不互相遮挡」。
            每次渲染后检查，违反就修一处然后重新渲染，最多两轮就收敛。
@@ -3626,6 +3664,14 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
             }
           }
         });
+
+        React.useEffect(() => {
+          const card = dlgRef.current;
+          if (!card || typeof ResizeObserver !== 'function') return undefined;
+          const ro = new ResizeObserver(() => setTick((n) => n + 1));
+          ro.observe(card);
+          return () => ro.disconnect();
+        }, [dlgKey]);
 
         /* 卡片可以被拖走：漫游时卡片不跟宠物，被挡住了就自己挪开 */
         const cardDragRef = React.useRef(null);

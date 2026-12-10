@@ -2013,6 +2013,46 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   );
   T.put({ emote: null });
 
+  /* 折叠状态下翻页：卡片位置不能动（拖过之后也不能被重置回自动位置） */
+  {
+    T.put({ dialog: null, seatId: 'sess-page', recaps: {}, dismissedAt: Date.now() });
+    await flush(80);
+    setPrefs({ x: 300, y: 300 });
+    T.put({ seatId: 'sess-page', pinnedUntil: Date.now() + 60_000, dismissedAt: 0, closedAt: 0 });
+    T.putRecap('sess-page', { at: 101, title: '会话', line: '第一条', points: [] });
+    T.putRecap('sess-page', { at: 102, title: '会话', line: '第二条', points: [] });
+    for (let i = 0; i < 30 && !document.querySelector('.jp-dlg'); i += 1) await flush(20);
+    await flush(140);
+    /* 折叠 */
+    const el5 = document.querySelector('.jp-dlg');
+    if (el5.querySelector('.jp-dlg-body')) {
+      el5.querySelector('.jp-dlg-head').dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+      await flush(140);
+    }
+    /* 拖到左上角附近，远离自动摆放的位置 */
+    const up0 = cardRectNow();
+    const my5 = 60 - up0.top;
+    const mx5 = 60 - up0.left;
+    el5.dispatchEvent(new win.MouseEvent('pointerdown', { bubbles: true, clientX: 0, clientY: 0 }));
+    el5.dispatchEvent(new win.MouseEvent('pointermove', { bubbles: true, clientX: mx5, clientY: my5 }));
+    el5.dispatchEvent(new win.MouseEvent('pointerup', { bubbles: true, clientX: mx5, clientY: my5 }));
+    await flush(140);
+    const beforePage = cardRectNow();
+    const prevBtn = document.querySelector('[data-jp-prev]');
+    check(Boolean(prevBtn), '31 折叠的卡片上有翻页按钮');
+    if (prevBtn) {
+      prevBtn.dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+      await flush(200);
+      const afterPage = cardRectNow();
+      check(
+        afterPage.left === beforePage.left && afterPage.top === beforePage.top,
+        '31 折叠状态下翻页，卡片位置不变',
+        JSON.stringify([beforePage.left, beforePage.top, afterPage.left, afterPage.top]),
+      );
+      check(Boolean(document.querySelector('[data-jp-next]')), '31 翻页后还能翻回来');
+    }
+  }
+
   /* 卡片贴在下边缘时展开变高：仍在屏幕内，且不压宠物 */
   {
     const el3 = document.querySelector('.jp-dlg');
@@ -2034,6 +2074,7 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
     Object.defineProperty(el3, 'offsetHeight', { configurable: true, get: () => 240 });
     el3.querySelector('.jp-dlg-head').dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
     await flush(160);
+
     const cE = cardRectNow();
     const pE = T.peek().prefs;
     const hitE = !(pE.x + pE.size <= cE.left || cE.left + 300 <= pE.x || pE.y + pE.size <= cE.top || cE.top + 240 <= pE.y);
@@ -2059,6 +2100,35 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
     if (!(p.x + p.size <= c.left || c.left + 300 <= p.x || p.y + p.size <= c.top || c.top + 120 <= p.y)) bad += 1;
   }
   check(bad === 0, '31 漫游时宠物不会走进卡片里', 'overlap samples=' + bad);
+
+  /* 贴在下边缘的卡片：展开往上长，折叠要缩回原位（跟便签一样） */
+  {
+    const el4 = document.querySelector('.jp-dlg');
+    Object.defineProperty(el4, 'offsetHeight', { configurable: true, get: () => 60 });
+    /* 先折叠 */
+    if (!el4.querySelector('.jp-dlg-body')) el4.querySelector('.jp-dlg-head').dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+    await flush(140);
+    const cA = cardRectNow();
+    const my4 = 768 - 60 - cA.top;
+    el4.dispatchEvent(new win.MouseEvent('pointerdown', { bubbles: true, clientX: 0, clientY: 0 }));
+    el4.dispatchEvent(new win.MouseEvent('pointermove', { bubbles: true, clientX: 0, clientY: my4 }));
+    el4.dispatchEvent(new win.MouseEvent('pointerup', { bubbles: true, clientX: 0, clientY: my4 }));
+    await flush(140);
+    const bottomTop = cardRectNow().top;
+    /* 展开：往上长，底边不动 */
+    Object.defineProperty(el4, 'offsetHeight', { configurable: true, get: () => 240 });
+    el4.querySelector('.jp-dlg-head').dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+    await flush(160);
+    const expandedTop = cardRectNow().top;
+    check(expandedTop + 240 === 768, '31 贴下边缘展开后底边还在屏幕底边', JSON.stringify([expandedTop]));
+    /* 再折叠：缩回原位 */
+    Object.defineProperty(el4, 'offsetHeight', { configurable: true, get: () => 60 });
+    el4.querySelector('.jp-dlg-head').dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+    await flush(160);
+    const backTop = cardRectNow().top;
+    check(backTop === bottomTop, '31 再折叠回到原位（不往上缩）', JSON.stringify([bottomTop, expandedTop, backTop]));
+    Object.defineProperty(el4, 'offsetHeight', { configurable: true, get: () => 240 });
+  }
 
   /* 压力测试：反复折叠/展开/拖动，始终不溢出、不重叠 */
   {
