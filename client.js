@@ -3805,25 +3805,27 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
 
         /* 卡片尺寸变了（折叠↔展开）：贴着下边缘的保持底边不动，其余保持顶边不动，
            这样折叠再展开会回到原位，跟便签一样 */
-        const lastCardH = React.useRef(0);
+        /* 记「上一帧卡片实际画在哪、多高」。高度变化时以它为准保住底边：
+           不能拿 dlgPos 算——自动摆放的 dlgPos 已经按新高度重算过，
+           再叠一次「补偿」就会多跳一个高度差（贴底展开时往上窜的元凶）。 */
+        const lastCardBox = React.useRef(null);
         React.useLayoutEffect(() => {
           const h = cardBox.h || 120;
-          const prev = lastCardH.current;
-          if (!prev) {
-            lastCardH.current = h;
+          const shown = cardShown();
+          const prev = lastCardBox.current;
+          if (!shown) {
+            lastCardBox.current = null;
             return;
           }
-          if (prev === h) return;
-          lastCardH.current = h;
-          const raw = cardPos || dlgPos;
-          if (!raw) return;
+          lastCardBox.current = { left: shown.left, top: shown.top, h };
+          if (!prev || prev.h === h) return;
           const vh = window.innerHeight || 768;
-          const anchoredBottom = raw.top + prev / 2 > vh / 2;
-          if (!anchoredBottom) return;
-          const top = clampIn(raw.top + prev - h, 0, Math.max(0, vh - h));
-          if (top !== raw.top) {
+          /* 上半区：顶边不动（什么都不用做）；下半区：底边不动 */
+          if (prev.top + prev.h / 2 <= vh / 2) return;
+          const top = clampIn(prev.top + prev.h - h, 0, Math.max(0, vh - h));
+          if (top !== shown.top) {
             yieldFlash();
-            setCardPos({ left: raw.left, top });
+            setCardPos({ left: shown.left, top });
           }
         }, [cardBox.h, dlgKey]);
 

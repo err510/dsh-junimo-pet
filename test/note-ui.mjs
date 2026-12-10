@@ -1325,10 +1325,11 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   check(/\.jp-dlg-title\{[^}]*flex:1 1 auto/.test(styleText) && /\.jp-dlg-title\{[^}]*min-width:0/.test(styleText), '标题可收缩（flex:1 + min-width:0），省略号才出得来');
   check(!/\.jp-dlg-line\{[^}]*padding-right/.test(styleText), '摘要不再为按钮留右侧内边距');
   check(!/\.jp-dlg-no-title/.test(styleText), '不再有「正文让位」的补丁类');
-  /* 按钮贴着右上角：相对定位往上/往右各挪一点，但不影响布局 */
+  /* 按钮贴着右上角：相对定位往上/往右各挪一点，但不影响布局。
+     内边距 11px，偏移 10px → 按钮右边距卡片外边缘 1px（含 2px 边框） */
   check(
-    /\.jp-dlg-acts\{[^}]*margin-left:auto/.test(styleText) && /\.jp-dlg-acts\{[^}]*right:-8px/.test(styleText),
-    '按钮组靠右并往右上偏一点（头部不在滚动区里，不会撑出横向滚动条）',
+    /\.jp-dlg-acts\{[^}]*margin-left:auto/.test(styleText) && /\.jp-dlg-acts\{[^}]*right:-10px/.test(styleText),
+    '按钮组贴住卡片右边缘（内边距 11px - 偏移 10px = 1px）',
   );
   check(/\.jp-dlg-head > \.jp-dlg-title ~ \.jp-dlg-acts\{top:-6px\}/.test(styleText), '有标题时按钮组再往上提 6px');
   check(!document.querySelector('.jp-dlg ul'), '20 默认收起，要点不显示');
