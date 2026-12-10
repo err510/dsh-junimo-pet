@@ -3287,8 +3287,9 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           const vh = window.innerHeight || 768;
           const nx = clampIn(event.clientX - info.dx, 0, Math.max(0, vw - cur.size));
           const ny = clampIn(event.clientY - info.dy, 0, Math.max(0, vh - cur.size));
-          if (!cur.roam) {
-            /* 漫游关着：拖宠物，卡片按同样的位移跟着走（被拖的贴边优先） */
+          if (!cur.roam || cur.still) {
+            /* 漫游关着、或者开着「静止」：拖宠物，卡片按同样的位移跟着走
+               （静止时即使之前开着漫游，宠物也是钉住的，该连在一起） */
             const card = cardShown();
             if (card) {
               const dx = cur.x == null ? 0 : nx - cur.x;
@@ -4229,8 +4230,8 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
             const top = Math.min(Math.max(0, window.innerHeight - h), Math.max(0, info.top + dy));
             const nowPrefs = store.get().prefs;
             const nextCard = { left: Math.round(left), top: Math.round(top) };
-            if (!nowPrefs.roam && nowPrefs.x != null && nowPrefs.y != null) {
-              /* 漫游关着：拖卡片，宠物按同样的位移跟着走（被拖的贴边优先） */
+            if ((!nowPrefs.roam || nowPrefs.still) && nowPrefs.x != null && nowPrefs.y != null) {
+              /* 漫游关着、或者开着「静止」：拖卡片，宠物按同样的位移跟着走（被拖的贴边优先） */
               const dx = nextCard.left - (info.last ? info.last.left : info.left);
               const dy = nextCard.top - (info.last ? info.last.top : info.top);
               const vw2 = window.innerWidth || 1024;

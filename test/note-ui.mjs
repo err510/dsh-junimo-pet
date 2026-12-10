@@ -2258,6 +2258,40 @@ await flush();
   check(p2.x === p2before.x + dx2 && p2.y === p2before.y + dy2, '31 拖卡片时宠物跟着一起动（同一位移）', JSON.stringify([p2before.x, p2.x, dx2, p2before.y, p2.y, dy2]));
   check(!hit2, '31 拖卡片时宠物和卡片不重叠', JSON.stringify([p2.x, p2.y, c2.left, c2.top]));
 
+  /* 打开「静止」之后两个仍然要一起动——包括「漫游」开关还留着 true 的情况
+     （静止把漫游按住了，但 prefs.roam 还是 true，以前这里就不联动了） */
+  {
+    T.put({ prefs: Object.assign({}, T.peek().prefs, { still: true, roam: true }) });
+    await flush(150);
+    const petA = T.peek().prefs;
+    const cardA = cardRectNow();
+    /* 往右下挪：相对位置不变（宠物本来就在卡片下方），不会撞上卡片被推开 */
+    await dragPetTo(petA.x + 20, petA.y + 10);
+    const petB = T.peek().prefs;
+    const cardB = cardRectNow();
+    check(petB.x === petA.x + 20 && petB.y === petA.y + 10, '31 静止时宠物照样能拖', JSON.stringify({ petA: [petA.x, petA.y], petB: [petB.x, petB.y], cardA: [cardA.left, cardA.top] }));
+    check(
+      cardB.left === cardA.left + 20 && cardB.top === cardA.top + 10,
+      '31 静止时拖宠物，卡片跟着一起动',
+      JSON.stringify([cardA.left, cardA.top, cardB.left, cardB.top]),
+    );
+
+    /* 反过来：拖卡片，宠物跟着 */
+    const petC = T.peek().prefs;
+    const cardC = cardRectNow();
+    const dlgEl2 = document.querySelector('.jp-dlg');
+    dlgEl2.dispatchEvent(new win.MouseEvent('pointerdown', { bubbles: true, clientX: 0, clientY: 0 }));
+    dlgEl2.dispatchEvent(new win.MouseEvent('pointermove', { bubbles: true, clientX: 30, clientY: 15 }));
+    dlgEl2.dispatchEvent(new win.MouseEvent('pointerup', { bubbles: true, clientX: 30, clientY: 15 }));
+    await flush(150);
+    const petD = T.peek().prefs;
+    const cardD = cardRectNow();
+    check(cardD.left === cardC.left + 30 && cardD.top === cardC.top + 15, '31 静止时卡片照样能拖', JSON.stringify([cardC.left, cardC.top, cardD.left, cardD.top]));
+    check(petD.x === petC.x + 30 && petD.y === petC.y + 15, '31 静止时拖卡片，宠物跟着一起动', JSON.stringify([petC.x, petC.y, petD.x, petD.y]));
+    T.put({ prefs: Object.assign({}, T.peek().prefs, { still: false, roam: false, x: 300, y: 300 }) });
+    await flush(80);
+  }
+
   /* 右键卡片也能开菜单 */
   document.body.dispatchEvent(new win.MouseEvent('pointerdown', { bubbles: true }));
   await flush(40);
