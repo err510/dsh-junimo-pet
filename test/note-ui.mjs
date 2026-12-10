@@ -1815,7 +1815,8 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   check(Boolean(body), '31 宠物外面有 .jp-body 容器');
   check(Boolean(body && body.querySelector('svg rect')), '31 精灵是用矩形画出来的');
 
-  /* 欢呼时头顶出现旋转星星，播完自动回到待机跳 */
+  /* 欢呼时头顶出现旋转星星，播完自动回到待机跳（静止时会被压成站定帧） */
+  setPrefs({ still: false });
   T.put({ sprite: { name: 'cheer', mirror: false, seq: 91 } });
   await flush(60);
   check(Boolean(document.querySelector('.jp-star')), '31 欢呼时头顶有星星');
@@ -1834,6 +1835,47 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   roamRow.dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
   await flush(60);
   check(T.peek().prefs.roam === true, '31 点一下就把漫游打开');
+
+  /* 静止 = 回到开始漫游前的位置 + 正面站定帧（第 8 帧，没有手脚） */
+  {
+    T.put({ dialog: null, seatId: null, recaps: {}, dismissedAt: Date.now() });
+    setPrefs({ roam: false, still: false, x: 210, y: 190 });
+    await flush(80);
+    await openMenu();
+    const before = T.peek().prefs;
+    const roamRow2 = [...document.querySelectorAll('.jp-menu [role="menuitemcheckbox"]')].find((el) => el.textContent.indexOf('漫游') === 0);
+    if (roamRow2) roamRow2.dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+    await flush(80);
+    check(T.peek().prefs.roam === true, '31 漫游从 (210,190) 开始');
+    /* 漫游走开 */
+    T.put({ prefs: Object.assign({}, T.peek().prefs, { x: 520, y: 380 }) });
+    await flush(80);
+    await openMenu();
+    const stillRow = [...document.querySelectorAll('.jp-menu [role="menuitemcheckbox"]')].find((el) => el.textContent.indexOf('静止') === 0);
+    check(Boolean(stillRow), '31 菜单里有「静止」');
+    if (stillRow) stillRow.dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+    await flush(200);
+    const st = T.peek().prefs;
+    check(st.still === true, '31 静止打开了');
+    check(
+      st.x === before.x && st.y === before.y,
+      '31 静止时回到开始漫游前的位置',
+      JSON.stringify({ now: [st.x, st.y], home: [before.x, before.y] }),
+    );
+    const rootEl = document.querySelector('.jp-root');
+    check(rootEl.getAttribute('data-jp-frame') === '8', '31 静止时是站定帧（第 8 帧）', rootEl.getAttribute('data-jp-frame'));
+    check(rootEl.getAttribute('data-jp-sprite') === 'hop', '31 静止时是正面', rootEl.getAttribute('data-jp-sprite'));
+    setPrefs({ still: false, roam: false, x: 300, y: 300 });
+    await flush(80);
+  }
+
+  /* 官方 stretch：空闲时偶尔伸个懒腰 */
+  {
+    const spec = T.animSpec('stretch');
+    check(Boolean(spec) && spec.frames === 3, '31 有官方伸懒腰动作（3 帧）', JSON.stringify(spec));
+    check(Boolean(spec) && spec.ms >= 150, '31 伸懒腰够慢', JSON.stringify(spec));
+    check(Boolean(spec) && spec.loops === 1, '31 伸懒腰只跑一遍', JSON.stringify(spec));
+  }
 
   /* 打开后真的会走，而且不会走出屏幕 */
   setPrefs({ roam: true, still: false, x: 400, y: 300 });

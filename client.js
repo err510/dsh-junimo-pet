@@ -194,6 +194,8 @@ window.__ModuleLoader__.load({
         '...N........N...',
       ],
       /* 8: holding still — the arms and legs taken away */
+      /* 9-12: stretch — arms up, body pulled tall, then settles
+         (transcribed from the game's own stretch animation) */
       [
         '................',
         '................',
@@ -238,6 +240,62 @@ window.__ModuleLoader__.load({
     /* The game's own atlas, transcribed: keys N outline, L body, M shade,
        W eye, p blush, plus the star colours y/Y/o/r. 95ms per frame. */
     const SHEET = {
+      stretch: [
+        [
+          '................',
+          '........L.......',
+          '........N.......',
+          '.N...NNNNNN...N.',
+          'N...NWWLNWWN...N',
+          'N..NWLMNNMLWN..N',
+          'N.NMWLMMMMLWMN.N',
+          '.NNMLWWWWWWLMNN.',
+          '..NLLLLLLLLLLN..',
+          '..NLLLLLLLLLLN..',
+          '..NLMMLLLLMMLN..',
+          '..NLLLLLLLLLLN..',
+          '..NLLLLMMLLLLN..',
+          '...NLLLMMLLLN...',
+          '....NNNNNNNN....',
+          '...NN......NN...',
+        ],
+        [
+          '........L.......',
+          '........N.......',
+          '..N..NNNNNN..N..',
+          '.N..NWWLNWWN..N.',
+          'N..NWLMNNMLWN..N',
+          'N.NMWWWWWWWWMN.N',
+          '.NNMLLLLLLLLMNN.',
+          '..NLLLLLLLLLLN..',
+          '..NLMMLLLLMMLN..',
+          '..NLLLLLLLLLLN..',
+          '..NLLLLMMLLLLN..',
+          '..NLLLLMMLLLLN..',
+          '...NLLLLLLLLN...',
+          '....NNNNNNNN....',
+          '....N......N....',
+          '...N........N...',
+        ],
+        [
+          '................',
+          '................',
+          '........L.......',
+          '........N.......',
+          'N....NNNNNN....N',
+          'N...NWWLNWWN...N',
+          'N..NWLMMNMLWN..N',
+          'N.NMWLMNNMLWMN.N',
+          '.NNMLWLMMLWLMNN.',
+          '..NLLLWWWWLLLN..',
+          '..NLLLLLLLLLLN..',
+          '..NLLLLLLLLLLN..',
+          '..NLMMLLLLMMLN..',
+          '..NLLLLLLLLLLN..',
+          '...NLLLMMLLLN...',
+          '...NNNNNNNNNN...',
+        ],
+      ],
       hop: [
         /* 0 */ [
           '................',
@@ -991,9 +1049,12 @@ window.__ModuleLoader__.load({
       right: { frames: SHEET.right.concat([SHEET.right[0]]), ms: FRAME_MS },
       wave: { frames: SHEET.wave, ms: 150 },
       cheer: { frames: SHEET.cheer, ms: 170, loops: 2 },
+      stretch: { frames: SHEET.stretch, ms: 170 },
       star: { frames: SHEET.star, ms: STAR_MS },
     };
-    const ONE_SHOT = { wave: true, cheer: true };
+    const ONE_SHOT = { wave: true, cheer: true, stretch: true };
+    /* 静止时站定用的那一帧：正面、手脚都收起来 */
+    const STILL_FRAME = 8;
 
     function toPixels(rows) {
       const pixels = [];
@@ -2934,11 +2995,20 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
         };
 
         React.useEffect(() => {
+          /* 静止 = 站定：正面、没有手脚的那一帧。切到静止时不管之前在播什么，
+             一律回到这一帧，不然会停在转身/侧身动作上 */
+          if (prefs.still) {
+            if (sprite.name !== 'hop' || sprite.mirror) {
+              store.set({ sprite: { name: 'hop', mirror: false, seq: sprite.seq } });
+              return undefined;
+            }
+            setFrame(STILL_FRAME);
+            return undefined;
+          }
           const spec = ANIM_SETS[sprite.name] || ANIM_SETS.hop;
           let i = 0;
           let left = spec.loops || 1;
           setFrame(0);
-          if (prefs.still) return undefined;
           const id = window.setInterval(() => {
             i += 1;
             if (i >= spec.frames.length) {
@@ -3232,6 +3302,8 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
         };
 
         const rootRef = React.useRef(null);
+        /* 开始漫游前的位置：切到静止时回到这里 */
+        const roamHome = React.useRef(null);
         const menuRef = React.useRef(null);
         const pickerRef = React.useRef(null);
         const dlgRef = React.useRef(null);
@@ -3942,6 +4014,8 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
             style,
             ref: rootRef,
             'data-junimo-pet': 'root',
+            'data-jp-frame': String(frame),
+            'data-jp-sprite': sprite.name,
             /* 只有指针真的落在宠物或摘要卡片上才算“悬停”；
                便签、菜单、气泡这些同属 root 的浮层不能算 */
             onPointerOver: (event) => {
@@ -4072,7 +4146,16 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                     role: 'menuitemcheckbox',
                     'aria-checked': prefs.still ? 'true' : 'false',
                     title: copy.stillHint,
-                    onClick: () => patchPrefs({ still: !store.get().prefs.still }),
+                    onClick: () => {
+                      const on = !store.get().prefs.still;
+                      patchPrefs({ still: on });
+                      if (!on) return;
+                      /* 静止 = 站定：回到开始漫游前的位置，正面、手脚收起来的那一帧 */
+                      const home = roamHome.current;
+                      roamHome.current = null;
+                      if (home) patchPrefs({ x: home.x, y: home.y });
+                      store.set({ sprite: { name: 'hop', mirror: false, seq: Date.now() } });
+                    },
                   },
                   h('span', null, copy.still),
                   h('span', { className: 'jp-menu-value' }, prefs.still ? copy.on : copy.off),
@@ -4086,7 +4169,13 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                         role: 'menuitemcheckbox',
                         'aria-checked': prefs.roam ? 'true' : 'false',
                         title: copy.roamHint,
-                        onClick: () => patchPrefs({ roam: !store.get().prefs.roam }),
+                        onClick: () => {
+                          const now = store.get().prefs;
+                          const on = !now.roam;
+                          /* 记下原位：之后开静止要回到这里 */
+                          if (on && now.x != null && now.y != null) roamHome.current = { x: now.x, y: now.y };
+                          patchPrefs({ roam: on });
+                        },
                       },
                       h('span', null, copy.roam),
                       h('span', { className: 'jp-menu-value' }, prefs.roam ? copy.on : copy.off),
@@ -6015,6 +6104,13 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
           const current = store.get();
           if (!current.prefs.mood || current.emote || current.pending > 0) return;
           if (current.pose !== 'idle') return;
+          /* 偶尔伸个懒腰：官方 stretch 动作，比表情更像一只活着的宠物 */
+          const stretchNow = moodStep % 3 === 2 && !current.prefs.roam && !current.prefs.still;
+          moodStep += 1;
+          if (stretchNow) {
+            if (typeof playSprite === 'function') playSprite('stretch');
+            return;
+          }
           let id;
           if (current.running > 0) {
             quietTicks = 0;
@@ -6024,7 +6120,6 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
             if (quietTicks >= 3) id = 'sleep';
             else id = moodStep % 2 === 0 ? 'happy' : 'heart';
           }
-          moodStep += 1;
           emoter.show(id, { ttl: 3400 });
         }, 42000);
 
