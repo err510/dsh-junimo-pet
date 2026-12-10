@@ -2170,6 +2170,59 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
     Object.defineProperty(el6, 'offsetHeight', { configurable: true, get: () => 240 });
   }
 
+  /* 贴下边缘的卡片展开后被夹上来：折叠之后卡片和宠物都要回原位 */
+  {
+    const clickHeadOf = async (el) => {
+      const head = el.querySelector('.jp-dlg-head');
+      head.dispatchEvent(new win.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 0, clientY: 0 }));
+      head.dispatchEvent(new win.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 0, clientY: 0 }));
+      head.dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+      await flush(200);
+    };
+    setPrefs({ roam: false, still: true, x: 300, y: 200 });
+    T.put({ dialog: null, seatId: 'sess-edge', recaps: {}, dismissedAt: Date.now() });
+    await flush(80);
+    T.put({ seatId: 'sess-edge', pinnedUntil: Date.now() + 60_000, dismissedAt: 0, closedAt: 0 });
+    T.putRecap('sess-edge', { at: 301, title: '会话', line: '贴边', points: [] });
+    for (let i = 0; i < 30 && !document.querySelector('.jp-dlg'); i += 1) await flush(20);
+    await flush(160);
+    const el7 = document.querySelector('.jp-dlg');
+    Object.defineProperty(el7, 'offsetHeight', { configurable: true, get: () => 60 });
+    if (el7.querySelector('.jp-dlg-body')) {
+      el7.querySelector('.jp-dlg-head').dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+      await flush(160);
+    }
+    /* 拖到屏幕底边 */
+    const c7 = cardRectNow();
+    const my7 = 768 - 60 - c7.top;
+    el7.dispatchEvent(new win.MouseEvent('pointerdown', { bubbles: true, clientX: 0, clientY: 0 }));
+    el7.dispatchEvent(new win.MouseEvent('pointermove', { bubbles: true, clientX: 0, clientY: my7 }));
+    el7.dispatchEvent(new win.MouseEvent('pointerup', { bubbles: true, clientX: 0, clientY: my7 }));
+    await flush(180);
+    /* 拖完后的第一次点击会被 dragGuard 吃掉 */
+    await clickHeadOf(el7);
+    const cardBefore = cardRectNow();
+    const petBefore = T.peek().prefs;
+    /* 展开：卡片被夹上来，宠物被挤开 */
+    Object.defineProperty(el7, 'offsetHeight', { configurable: true, get: () => 240 });
+    await clickHeadOf(el7);
+    const cardBig = cardRectNow();
+    check(cardBig.top < cardBefore.top, '31 贴下边缘展开时卡片被夹上来', JSON.stringify([cardBefore.top, cardBig.top]));
+    /* 折叠：卡片和宠物都要回原位 */
+    Object.defineProperty(el7, 'offsetHeight', { configurable: true, get: () => 60 });
+    await clickHeadOf(el7);
+    await flush(200);
+    const cardAfter = cardRectNow();
+    const petAfter = T.peek().prefs;
+    check(cardAfter.top === cardBefore.top, '31 贴边展开再折叠，卡片回到原来的位置', JSON.stringify([cardBefore.top, cardAfter.top]));
+    check(
+      petAfter.x === petBefore.x && petAfter.y === petBefore.y,
+      '31 贴边展开再折叠，宠物也回到原位',
+      JSON.stringify([petBefore.x, petBefore.y, petAfter.x, petAfter.y]),
+    );
+    Object.defineProperty(el7, 'offsetHeight', { configurable: true, get: () => 240 });
+  }
+
   /* 压力测试：反复折叠/展开/拖动，始终不溢出、不重叠 */
   {
     setPrefs({ roam: false, still: true });

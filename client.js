@@ -3677,7 +3677,8 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
             if (overlaps(pet, card)) {
               const moved = pushOut(pet, card, ['down', 'up', 'left', 'right']);
               if (moved && (moved.left !== now.x || moved.top !== now.y)) {
-                if (!homePet.current) homePet.current = { x: now.x, y: now.y };
+                /* 漫游时宠物自己在走，不用记原位 */
+                if (!homePet.current && !now.roam) homePet.current = { x: now.x, y: now.y };
                 yieldFlash();
                 patchPrefs({ x: moved.left, y: moved.top }, false);
                 return;
