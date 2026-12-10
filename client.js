@@ -720,6 +720,9 @@ window.__ModuleLoader__.load({
       ],
       star: [
         /* 56 */ [
+          '.......o........',
+          '......oYo.......',
+          '.....oyyyo......',
           '.....oYYyo......',
           '.ooooryYYroooo..',
           'ryyYYyyyYYyyyYr.',
@@ -738,6 +741,9 @@ window.__ModuleLoader__.load({
           'oooo.......oooo.',
         ],
         /* 57 */ [
+          '......oo........',
+          '.....orYo.......',
+          '.....oryyo......',
           '....oryyyo......',
           '..oorryyYooo....',
           '.oryyYyyYyyYr...',
@@ -756,6 +762,9 @@ window.__ModuleLoader__.load({
           '.ooooo....ooo...',
         ],
         /* 58 */ [
+          '......ooo.......',
+          '.....orrYo......',
+          '.....oryyo......',
           '.....oryyo......',
           '....orrYyoo.....',
           '...oYyyYyyYo....',
@@ -774,6 +783,9 @@ window.__ModuleLoader__.load({
           '...oooo.oooo....',
         ],
         /* 59 */ [
+          '......ooo.......',
+          '.....orrro......',
+          '.....orrro......',
           '.....orrro......',
           '.....orrro......',
           '.....oyyyo......',
@@ -792,6 +804,9 @@ window.__ModuleLoader__.load({
           '.....ooooo......',
         ],
         /* 60 */ [
+          '......ooo.......',
+          '.....oYrro......',
+          '.....oyyro......',
           '.....oyyro......',
           '....ooYyrro.....',
           '...oYyYyyyYo....',
@@ -810,6 +825,9 @@ window.__ModuleLoader__.load({
           '...oooo.oooo....',
         ],
         /* 61 */ [
+          '.......oo.......',
+          '......oYro......',
+          '.....oyyro......',
           '.....oyyyro.....',
           '...oooyyYrroo...',
           '..rYyYyyYyyyro..',
@@ -828,6 +846,9 @@ window.__ModuleLoader__.load({
           '..ooo....ooooo..',
         ],
         /* 62 */ [
+          '.......o........',
+          '......oYo.......',
+          '.....oyyyo......',
           '.....oYYyo......',
           '.ooooryYYroooo..',
           'ryyYYyyyYYyyyYr.',
@@ -846,6 +867,9 @@ window.__ModuleLoader__.load({
           'oooo.......oooo.',
         ],
         /* 63 */ [
+          '.......o........',
+          '......oYo.......',
+          '.....oyyyo......',
           '.....oYYyo......',
           '.ooooryYYroooo..',
           'ryyYYyyyYYyyyYr.',
@@ -928,7 +952,7 @@ window.__ModuleLoader__.load({
           className: 'jp-svg',
           width: size,
           height: size,
-          viewBox: '0 0 16 16',
+          viewBox: '0 0 16 19',
           'aria-hidden': 'true',
           focusable: 'false',
           style: {
@@ -957,13 +981,15 @@ window.__ModuleLoader__.load({
       /* 边长取 16 的整数倍：每颗图集像素正好落成 k×k 个屏幕像素。
          不然 60px / 16 = 3.75，crispEdges 强行取整，最上面那行会被抹掉一半 */
       const box = Math.max(32, Math.round((size * 0.62) / 16) * 16);
+      /* 图集里星星是 16 宽 19 高：顶上三行是尖角，之前按 16 高裁掉了 */
+      const tall = Math.round((box * 19) / 16);
       return h(
         'svg',
         {
           className: 'jp-star',
           width: box,
-          height: box,
-          viewBox: '0 0 16 16',
+          height: tall,
+          viewBox: '0 0 16 19',
           'aria-hidden': 'true',
           focusable: 'false',
           style: { display: 'block', shapeRendering: 'crispEdges' },
@@ -6304,6 +6330,12 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
             animSpec: (name) => {
               const spec = ANIM_SETS[name];
               return spec ? { ms: spec.ms, loops: spec.loops || 1, frames: spec.frames.length } : null;
+            },
+            frameRowCounts: (name, frame) => {
+              const set = ANIM_SETS[name];
+              const rows = set && set.frames[frame];
+              if (!rows) return null;
+              return rows.map((r) => r.split('').filter((ch) => ch !== '.').length);
             },
             stopRecap: () => (typeof stopRecap === 'function' ? stopRecap() : false),
             retryRecap: () => (typeof retryRecap === 'function' ? retryRecap() : false),

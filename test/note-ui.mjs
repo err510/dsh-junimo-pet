@@ -1939,6 +1939,20 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
     check(stillPx !== lastPx, '31 站定帧不是跳跃帧的替身', JSON.stringify({ still: stillPx, hop7: lastPx }));
   }
 
+  /* 星星必须是完整的：顶上有尖角，而且 8 帧都是 19 行（以前按 16 行裁掉了尖角） */
+  {
+    const spec = T.animSpec('star');
+    check(Boolean(spec) && spec.frames === 8, '31 星星是 8 帧', JSON.stringify(spec));
+    const px0 = T.framePixels('star', 0);
+    check(px0 > 0, '31 星星有像素', String(px0));
+    /* 尖角：最上面那行只有中间 1 个像素，往下逐行变宽 */
+    const rc = T.frameRowCounts('star', 0);
+    check(Boolean(rc) && rc[0] === 1, '31 星星第一行只有尖角那一个像素', JSON.stringify(rc && rc.slice(0, 4)));
+    check(Boolean(rc) && rc[1] === 3 && rc[2] === 5, '31 尖角逐行变宽', JSON.stringify(rc && rc.slice(0, 4)));
+    check(Boolean(rc) && rc.length === 19, '31 星星是 19 行（含尖角三行）', JSON.stringify(rc && rc.length));
+    check(Boolean(rc) && rc[rc.length - 1] > 1, '31 星星最下面一行不是尖角', JSON.stringify(rc && rc[rc.length - 1]));
+  }
+
   /* 官方 stretch：空闲时偶尔伸个懒腰 */
   {
     const spec = T.animSpec('stretch');
