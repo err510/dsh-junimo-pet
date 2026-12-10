@@ -2164,7 +2164,7 @@ await flush();
     T.roamIdleReset();
     let pick = 0;
     const toCheer = () => (pick++ === 0 ? 0.1 : 0.9);
-    const fired = T.roamIdle('down', toCheer);   /* 0.1 掷中，0.9 选欢呼（约 2.7 秒） */
+    const fired = T.roamIdle('down', toCheer);   /* 0.1 掷中，0.9 选欢呼（≈2.5 秒） */
     check(fired === true && T.peek().sprite.name === 'idleCheer', '31 漫游中会站住欢呼一下（不带星星）', JSON.stringify(T.peek().sprite));
     const pause = T.roamIdlePause();
     check(pause >= 1200, '31 做动作的这段时间算作「站住」（够跨过一拍漫游）', String(pause));
@@ -2175,7 +2175,7 @@ await flush();
       '31 做动作时不挪窝',
       JSON.stringify({ held, now: [T.peek().prefs.x, T.peek().prefs.y] }),
     );
-    await flush(1600);
+    await flush(3000);   /* 动作约 2.5 秒，留足余量再等两拍漫游 */
     check(
       T.peek().prefs.x !== held.x || T.peek().prefs.y !== held.y,
       '31 动作做完继续漫游',
@@ -2186,7 +2186,9 @@ await flush();
     await flush(120);
   }
 
-  /* 打开后真的会走，而且不会走出屏幕 */
+  /* 打开后真的会走，而且不会走出屏幕。
+     先清冷却：上一条刚好做过动作，40 秒冷却内不会再有动作打断走路 */
+  T.roamIdleReset();
   setPrefs({ roam: true, still: false, x: 400, y: 300 });
   await flush(60);
   const before = { x: T.peek().prefs.x, y: T.peek().prefs.y };
