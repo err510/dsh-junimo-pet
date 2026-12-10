@@ -2161,8 +2161,6 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
 .jp-note-clear:hover{background:#f3dcc4;color:#8a2f1c}
 .jp-note-clear-armed{background:#d4553b;border-color:#a83a24;color:#fff6f2;font-weight:600}
 .jp-note-clear-armed:hover{background:#c0452d;color:#fff6f2}
-.jp-note-add{flex:0 0 auto;padding:0 6px;border:1px solid #c9a668;background:#f6e6c4;color:#7a4a21;font:inherit;font-size:.85em;line-height:1.4;cursor:pointer}
-.jp-note-add:hover{background:#efd9ab}
 .jp-note-copy{flex:0 0 auto;padding:0 5px;border:1px solid #c9a668;background:#f6e6c4;color:#7a4a21;font:inherit;font-size:.85em;line-height:1.4;cursor:pointer}
 .jp-note-copy:hover{background:#efd9ab}
 .jp-note-list{overflow-y:auto;overscroll-behavior:contain;min-height:0;flex:1 1 auto;display:flex;flex-direction:column;gap:3px;padding:2px 0}
@@ -5764,16 +5762,6 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
                 ),
                 h(
                   'button',
-                  {
-                    type: 'button',
-                    className: 'jp-note-add',
-                    onClick: () => startEdit('todo', null),
-                    title: '添加一条待办',
-                  },
-                  '＋',
-                ),
-                h(
-                  'button',
                   { type: 'button', className: 'jp-note-copy', onClick: copyTodos, title: '复制待办为 Markdown（不含倒计时）' },
                   copied === 'todos' ? '已复制' : '复制',
                 ),
@@ -5783,7 +5771,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
               ? null
               : h(
               'div',
-              { className: 'jp-note-list' },
+              { className: 'jp-note-list', onContextMenu: (e) => openMenu('todos', null, e) },
               todoRows.length
                 ? todoRows.map((item) =>
                     h(
@@ -5892,11 +5880,17 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
                 },
                 onPointerDown: (e) => e.stopPropagation(),
               },
-              h('button', { type: 'button', onClick: () => startEdit(itemMenu.kind, itemMenu.id) }, '编辑'),
+              itemMenu.kind === 'todos'
+                ? h('button', { type: 'button', onClick: () => startEdit('todo', null) }, '添加')
+                : h('button', { type: 'button', onClick: () => startEdit(itemMenu.kind, itemMenu.id) }, '编辑'),
               /* 记事是一整块，右键「删除」等于一次清空全部内容，太容易误触；
                  只留「编辑」（在里面删行），清空走标题栏的「清空」二次确认 */
               itemMenu.kind === 'todo'
                 ? h('button', { type: 'button', className: 'jp-note-danger', onClick: () => removeItem('todo', itemMenu.id) }, '删除')
+                : null,
+              /* 单条待办上右键也能直接加一条，不用先移出列表 */
+              itemMenu.kind === 'todo'
+                ? h('button', { type: 'button', onClick: () => startEdit('todo', null) }, '添加')
                 : null,
             )
           : null,

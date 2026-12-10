@@ -740,16 +740,28 @@ await flush();
   check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').notes || []).length === 0, '记事清空已保存');
 }
 
-/* 17.2 手动添加待办：标题栏的「＋」开一行编辑器 */
+/* 17.2 手动添加待办：待办区域右键 → 添加（不另加按钮） */
 {
-  const addBtn = document.querySelector('.jp-note-add');
-  check(Boolean(addBtn), '待办标题栏有「＋」添加按钮');
-  const before = document.querySelectorAll('.jp-note-item').length;
-  if (addBtn) {
-    await click(addBtn);
+  check(!document.querySelector('.jp-note-add'), '标题栏没有多余的「＋」按钮');
+  const openAdd = async () => {
+    const list = [...document.querySelectorAll('.jp-note-list')][0];
+    await act(async () => {
+      list.dispatchEvent(new win.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 400, clientY: 300 }));
+    });
     await flush();
-  }
-  check(document.querySelectorAll('.jp-note-item').length === before + 1, '点「＋」多出一行待编辑的待办');
+    const menu = document.querySelector('.jp-note-menu');
+    const btns = menu ? [...menu.querySelectorAll('button')].map((b) => b.textContent.trim()) : [];
+    check(btns.includes('添加'), '待办区域右键菜单里有「添加」', JSON.stringify(btns));
+    const addBtn = menu && [...menu.querySelectorAll('button')].find((b) => b.textContent.trim() === '添加');
+    if (addBtn) {
+      await pointer(addBtn, 'pointerdown', 420, 320);
+      await click(addBtn);
+    }
+    await flush();
+  };
+  const before = document.querySelectorAll('.jp-note-item').length;
+  await openAdd();
+  check(document.querySelectorAll('.jp-note-item').length === before + 1, '右键「添加」多出一行待编辑的待办');
   const input = document.querySelector('.jp-note-item .jp-note-edit');
   check(Boolean(input), '新待办直接进入编辑状态');
   if (input) {
@@ -770,14 +782,26 @@ await flush();
     check(Boolean(added) && /^t\d+-m-/.test(added.id), '手动待办有自己的 id', added && added.id);
     check((saved.todos || []).length === before + 1, '没有多出重复条目', String((saved.todos || []).length));
   }
+  /* 单条待办右键也能「添加」 */
+  {
+    const row = document.querySelector('.jp-note-item');
+    await act(async () => {
+      row.dispatchEvent(new win.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 400, clientY: 300 }));
+    });
+    await flush();
+    const menu = document.querySelector('.jp-note-menu');
+    const btns = menu ? [...menu.querySelectorAll('button')].map((b) => b.textContent.trim()) : [];
+    check(btns.includes('添加') && btns.includes('删除') && btns.includes('编辑'), '单条待办右键有编辑/删除/添加', JSON.stringify(btns));
+    await act(async () => {
+      document.body.dispatchEvent(new win.MouseEvent('pointerdown', { bubbles: true }));
+    });
+    await flush();
+  }
+
   /* 空白内容按回车不新增 */
   {
     const countNow = document.querySelectorAll('.jp-note-item').length;
-    const add2 = document.querySelector('.jp-note-add');
-    if (add2) {
-      await click(add2);
-      await flush();
-    }
+    await openAdd();
     const input2 = document.querySelector('.jp-note-item .jp-note-edit');
     if (input2) {
       await act(async () => {
