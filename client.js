@@ -2920,6 +2920,8 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
         const [dragging, setDragging] = React.useState(false);
         const [cardBox, setCardBox] = React.useState({ w: 0, h: 0 });
         const [returning, setReturning] = React.useState(false);
+        /* 被卡片挤开之前的位置：卡片缩回去之后要回到这儿 */
+        const homePet = React.useRef(null);
         /* 被布局裁决挪开时给一小段过渡，别硬跳 */
         const [yielding, setYielding] = React.useState(false);
         const yieldTimer = React.useRef(0);
@@ -3111,6 +3113,8 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           if (event.button != null && event.button !== 0) return;
           const current = store.get().prefs;
           const rect = event.currentTarget.getBoundingClientRect();
+          /* 用户自己拖宠物：忘掉「被挤开前的位置」，别再自动归位 */
+          homePet.current = null;
           setDragging(true);
           drag.current = {
             dx: event.clientX - rect.left,
@@ -3625,6 +3629,8 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           const w = cardBox.w || 300;
           const h = cardBox.h || 120;
           const raw = cardPos && cardPos.key === dlgKey ? cardPos : dlgPos;
+          /* 漫游时宠物自己在走，别把它拽回旧位置 */
+          if (now.roam) homePet.current = null;
           /* 1) 卡片溢出 → 按当前尺寸夹回视口 */
           if (raw) {
             const left = clampIn(raw.left, 0, Math.max(0, vw - w));
@@ -3645,6 +3651,24 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
               return;
             }
           }
+          /* 卡片缩回去之后，宠物回到被挤开之前的位置 */
+          if (homePet.current && now.x != null && now.y != null) {
+            const home = homePet.current;
+            const hx = clampIn(home.x, 0, Math.max(0, vw - now.size));
+            const hy = clampIn(home.y, 0, Math.max(0, vh - now.size));
+            const homeBox = boxOf(hx, hy, now.size);
+            const cardNow = raw
+              ? { left: raw.left, top: raw.top, width: w, height: h, right: raw.left + w, bottom: raw.top + h }
+              : null;
+            if (!cardNow || !overlaps(homeBox, cardNow)) {
+              homePet.current = null;
+              if (hx !== now.x || hy !== now.y) {
+                yieldFlash();
+                patchPrefs({ x: hx, y: hy }, false);
+                return;
+              }
+            }
+          }
           /* 3) 互相遮挡 → 宠物优先让到卡片上/下方 */
           if (raw && now.x != null && now.y != null) {
             const card = { left: raw.left, top: raw.top, width: w, height: h, right: raw.left + w, bottom: raw.top + h };
@@ -3652,6 +3676,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
             if (overlaps(pet, card)) {
               const moved = pushOut(pet, card, ['down', 'up', 'left', 'right']);
               if (moved && (moved.left !== now.x || moved.top !== now.y)) {
+                if (!homePet.current) homePet.current = { x: now.x, y: now.y };
                 yieldFlash();
                 patchPrefs({ x: moved.left, y: moved.top }, false);
                 return;
@@ -3747,6 +3772,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
             if (event.button != null && event.button !== 0) return;
             const base = cardShown();
             if (!base) return;
+            homePet.current = null;
             /* 阻止浏览器把拖动当成选中文字 */
             if (typeof event.preventDefault === 'function') event.preventDefault();
             cardDragRef.current = {

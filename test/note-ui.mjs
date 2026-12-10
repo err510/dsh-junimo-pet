@@ -2130,6 +2130,41 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
     Object.defineProperty(el4, 'offsetHeight', { configurable: true, get: () => 240 });
   }
 
+  /* 展开把宠物挤开，折叠回来之后宠物要回原位 */
+  {
+    T.put({ dialog: null, seatId: 'sess-squeeze', recaps: {}, dismissedAt: Date.now() });
+    await flush(80);
+    setPrefs({ roam: false, still: true, x: 300, y: 500 });
+    T.put({ seatId: 'sess-squeeze', pinnedUntil: Date.now() + 60_000, dismissedAt: 0, closedAt: 0 });
+    T.putRecap('sess-squeeze', { at: 201, title: '会话', line: '挤一下', points: [] });
+    for (let i = 0; i < 30 && !document.querySelector('.jp-dlg'); i += 1) await flush(20);
+    await flush(160);
+    const el6 = document.querySelector('.jp-dlg');
+    Object.defineProperty(el6, 'offsetHeight', { configurable: true, get: () => 60 });
+    if (el6.querySelector('.jp-dlg-body')) {
+      el6.querySelector('.jp-dlg-head').dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+      await flush(160);
+    }
+    const before = T.peek().prefs;
+    /* 展开：卡片变高，把宠物往上挤 */
+    Object.defineProperty(el6, 'offsetHeight', { configurable: true, get: () => 240 });
+    el6.querySelector('.jp-dlg-head').dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+    await flush(220);
+    const pushed = T.peek().prefs;
+    check(pushed.y !== before.y || pushed.x !== before.x, '31 卡片展开会把宠物挤开', JSON.stringify([before.x, before.y, pushed.x, pushed.y]));
+    /* 折叠回去：宠物要回到被挤开之前的位置 */
+    Object.defineProperty(el6, 'offsetHeight', { configurable: true, get: () => 60 });
+    el6.querySelector('.jp-dlg-head').dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+    await flush(240);
+    const back = T.peek().prefs;
+    check(
+      back.x === before.x && back.y === before.y,
+      '31 卡片折叠后宠物回到原位',
+      JSON.stringify([before.x, before.y, back.x, back.y]),
+    );
+    Object.defineProperty(el6, 'offsetHeight', { configurable: true, get: () => 240 });
+  }
+
   /* 压力测试：反复折叠/展开/拖动，始终不溢出、不重叠 */
   {
     setPrefs({ roam: false, still: true });
