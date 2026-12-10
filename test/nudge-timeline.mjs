@@ -340,11 +340,11 @@ const check = (name, cond, detail) => { console.log((cond ? 'PASS  ' : 'FAIL  ')
   /* 审批卡收起，换成「回复完成了」提醒卡（m18814 ⑤） */
   const cardB = app.card();
   check(
-    Boolean(cardB) && String(cardB.line).includes('回复完成了'),
     '审批撤掉后显示「回复完成了」提醒卡',
+    Boolean(cardB) && String(cardB.line).includes('回复完成了'),
     cardB ? JSON.stringify(cardB) : 'no card',
   );
-  check(cardB && String(cardB.title).includes('祝尼魔插件'), '回复完成卡片带会话名', cardB && cardB.title);
+  check('回复完成卡片带会话名', Boolean(cardB) && String(cardB.title).includes('祝尼魔插件'), cardB && cardB.title);
   /* 回复完成本身会啾一声（done），先让它落地再清空计数 */
   await advance(200);
   app.plays.length = 0;
