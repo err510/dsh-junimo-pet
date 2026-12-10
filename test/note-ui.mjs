@@ -1401,7 +1401,7 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   check(!cardNow(), '20 卡片收掉');
 }
 
-/* 21. 窗口拖动区里的点击自救：no-drag 声明 + Alt+Shift+J 复位 */
+/* 21. 窗口拖动区里的点击自救：no-drag 声明 + 拖完自愈 */
 {
   const css = [...document.querySelectorAll('style')].map((el) => el.textContent || '').join('\n');
   check(/\.jp-note[^{]*\{[^}]*-webkit-app-region:\s*no-drag/.test(css) || /\.jp-note,/.test(css), '便签声明了 no-drag（顶栏拖动区里也能点）');
@@ -1430,12 +1430,14 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
     document.elementFromPoint = realFromPoint;
   }
 
-  /* 只有 Alt+Shift+J 才触发，别抢普通按键 */
+  /* 没有任何快捷键：按键不该动宠物 */
   window.__junimoTestHooks.put({ prefs: Object.assign({}, window.__junimoTestHooks.peek().prefs, { x: 240, y: 12 }) });
   await flush(60);
-  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'j', altKey: true, bubbles: true }));
+  for (const combo of [{ key: 'j', altKey: true }, { key: 'j', metaKey: true }, { key: 'r', ctrlKey: true }]) {
+    window.dispatchEvent(new window.KeyboardEvent('keydown', Object.assign({ bubbles: true }, combo)));
+  }
   await flush(80);
-  check(window.__junimoTestHooks.peek().prefs.x === 240, 'Alt+J 不触发复位');
+  check(window.__junimoTestHooks.peek().prefs.x === 240, '没有快捷键：按键不动宠物');
 }
 
 /* 22. 摘要记忆：同一个会话往回翻 */
@@ -2009,6 +2011,12 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   const hit1 = !(p1.x + p1.size <= c1.left || c1.left + 300 <= p1.x || p1.y + p1.size <= c1.top || c1.top + 120 <= p1.y);
   check(p1.x === wantX && p1.y === wantY, '31 拖宠物时宠物到自己想去的位置（可以贴边）', JSON.stringify([p1.x, p1.y, wantX, wantY]));
   check(c1.left === c0.left + dx1 && c1.top === c0.top + dy1, '31 拖宠物时卡片跟着一起动（同一位移）', JSON.stringify([c0.left, c1.left, dx1, c0.top, c1.top, dy1]));
+  const savedAfterPetDrag = JSON.parse(win.localStorage.getItem('dsh-junimo-pet:v1') || '{}');
+  check(
+    savedAfterPetDrag.cardLeft === c1.left && savedAfterPetDrag.cardTop === c1.top,
+    '31 拖宠物把卡片的新位置也存下来',
+    JSON.stringify([savedAfterPetDrag.cardLeft, savedAfterPetDrag.cardTop, c1.left, c1.top]),
+  );
   check(!hit1, '31 拖宠物时卡片和宠物不重叠', JSON.stringify([p1.x, p1.y, c1.left, c1.top]));
 
   /* 拖卡片撞上宠物：卡片优先，宠物让开 */
@@ -2030,6 +2038,12 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   const dy2 = c2.top - cardStart.top;
   const hit2 = !(p2.x + p2.size <= c2.left || c2.left + 300 <= p2.x || p2.y + p2.size <= c2.top || c2.top + 120 <= p2.y);
   check(c2.left === wantLeft && c2.top === wantTop, '31 拖卡片时卡片到自己想去的位置', JSON.stringify([c2.left, c2.top, wantLeft, wantTop]));
+  const savedCard = JSON.parse(win.localStorage.getItem('dsh-junimo-pet:v1') || '{}');
+  check(
+    savedCard.cardLeft === wantLeft && savedCard.cardTop === wantTop,
+    '31 拖完把卡片位置存下来（重启后回到这儿）',
+    JSON.stringify([savedCard.cardLeft, savedCard.cardTop, wantLeft, wantTop]),
+  );
   check(p2.x === p2before.x + dx2 && p2.y === p2before.y + dy2, '31 拖卡片时宠物跟着一起动（同一位移）', JSON.stringify([p2before.x, p2.x, dx2, p2before.y, p2.y, dy2]));
   check(!hit2, '31 拖卡片时宠物和卡片不重叠', JSON.stringify([p2.x, p2.y, c2.left, c2.top]));
 
@@ -2507,6 +2521,62 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   );
   T.put({ dialog: null, talkCard: null, seatId: null, recaps: {} });
   await flush(120);
+}
+
+/* 33. 重启后摘要卡片留在原位置，宠物站到卡片旁边（不是卡片跑去找宠物） */
+{
+  const T0 = win.__junimoTestHooks;
+  T0.put({
+    prefs: Object.assign({}, T0.peek().prefs, {
+      roam: false,
+      still: true,
+      talk: true,
+      aiProvider: 'p',
+      aiModel: 'm',
+      size: 96,
+      x: 40,
+      y: 40,
+      cardLeft: 300,
+      cardTop: 200,
+    }),
+    seatId: 'sess-boot',
+    recaps: {},
+    dialog: null,
+    talkCard: null,
+    pinnedUntil: Date.now() + 60_000,
+    dismissedAt: 0,
+    closedAt: 0,
+  });
+  T0.putRecap('sess-boot', { at: Date.now(), title: '会话 R', line: '重启后的摘要', points: [] });
+  await flush(120);
+  const stored = JSON.parse(win.localStorage.getItem('dsh-junimo-pet:v1') || '{}');
+  check(stored.cardLeft === 300 && stored.cardTop === 200, '卡片位置写进了 prefs', JSON.stringify([stored.cardLeft, stored.cardTop]));
+
+  /* 重新挂载 = 重启 */
+  await act(async () => {
+    root.unmount();
+  });
+  const root3 = ReactDOMClient.createRoot(document.getElementById('app'));
+  await act(async () => {
+    root3.render(React.createElement(registered[0].Component));
+  });
+  await flush(240);
+
+  const card = document.querySelector('.jp-dlg:not(.jp-dlg-extra)');
+  check(Boolean(card), '33 重启后摘要卡片还在');
+  const left = card ? parseFloat(card.style.left) : NaN;
+  const top = card ? parseFloat(card.style.top) : NaN;
+  check(left === 300 && top === 200, '33 卡片留在重启前的位置', JSON.stringify([left, top]));
+
+  const T1 = win.__junimoTestHooks;
+  const pet = T1.peek().prefs;
+  const near =
+    pet.x >= 300 - 200 && pet.x <= 300 + 300 + 200 && pet.y >= 200 - 200 && pet.y <= 200 + 120 + 200;
+  check(pet.x !== 40 || pet.y !== 40, '33 宠物没有留在原处', JSON.stringify([pet.x, pet.y]));
+  check(near, '33 宠物站到了卡片旁边', JSON.stringify([pet.x, pet.y, left, top]));
+  const hitCard =
+    pet.x + pet.size > left && left + 300 > pet.x && pet.y + pet.size > top && top + 120 > pet.y;
+  check(!hitCard, '33 宠物没有压在卡片上', JSON.stringify([pet.x, pet.y, left, top]));
 }
 
 const failed = results.filter((r) => !r.ok);

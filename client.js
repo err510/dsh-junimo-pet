@@ -3067,6 +3067,17 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           };
         }, [menuOpen, pickerOpen, models.length]);
 
+        /* 卡片位置存进 prefs：重启后卡片留在原处，宠物自己过来 */
+        const rememberCardPos = (posOverride) => {
+          const pos = posOverride || cardShown();
+          if (!pos) return;
+          const cur = store.get().prefs;
+          if (cur.cardLeft === pos.left && cur.cardTop === pos.top) return;
+          const next = Object.assign({}, cur, { cardLeft: pos.left, cardTop: pos.top });
+          savePrefs(next);
+          store.set({ prefs: next });
+        };
+
         const patchPrefs = (patch, persist) => {
           const next = Object.assign({}, store.get().prefs, patch);
           if (persist !== false) savePrefs(next);
@@ -3151,7 +3162,8 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                   nextCard.top = moved.top;
                 }
               }
-              setCardPos({ key: dlgKey, left: Math.round(nextCard.left), top: Math.round(nextCard.top) });
+              info.card = { left: Math.round(nextCard.left), top: Math.round(nextCard.top) };
+              setCardPos({ key: dlgKey, left: info.card.left, top: info.card.top });
             }
           }
           /* dragging is a hot path: update state only, write to disk on release */
@@ -3177,7 +3189,10 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           }
           if (!info) return;
           savePrefs(store.get().prefs);
-          if (info.moved) return;
+          if (info.moved) {
+            rememberCardPos(info.card);
+            return;
+          }
           /* a click (not a drag) pins the recap card again until it is dismissed */
           if (dlg) pin(12000);
           if (!store.get().prefs.muted) Voice.play('hello');
@@ -3501,9 +3516,9 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
 
         /* 停下来：站到摘要卡片旁边（没有卡片就回右下角默认位）。
            漫游关掉、开静止，用的都是这一套 */
-        const restNearCard = () => {
+        const restNearCard = (posOverride) => {
           const now = store.get();
-          const pos = cardPos && cardPos.key === dlgKey ? cardPos : dlgPos;
+          const pos = posOverride || (cardPos && cardPos.key === dlgKey ? cardPos : dlgPos);
           const size = now.prefs.size;
           let spot = null;
           if (pos) {
@@ -3529,6 +3544,26 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           savePrefs(next);
           window.setTimeout(() => setReturning(false), 820);
         };
+
+        /* 重启恢复：摘要卡片回到上次的位置，宠物自己站到卡片旁边
+           （和漫游关掉时同一套逻辑），而不是把卡片挪到宠物那儿 */
+        const bootPlaced = React.useRef(false);
+        React.useEffect(() => {
+          if (bootPlaced.current || !dlg) return;
+          bootPlaced.current = true;
+          const saved = store.get().prefs;
+          if (saved.cardLeft == null || saved.cardTop == null) return;
+          const vw = window.innerWidth || 1024;
+          const vh = window.innerHeight || 768;
+          const w = cardBox.w || 300;
+          const h = cardBox.h || 120;
+          const spot = {
+            left: Math.round(clampIn(saved.cardLeft, 0, Math.max(0, vw - w))),
+            top: Math.round(clampIn(saved.cardTop, 0, Math.max(0, vh - h))),
+          };
+          setCardPos({ key: dlgKey, left: spot.left, top: spot.top });
+          restNearCard(spot);
+        }, [dlg, dlgKey]);
 
         const roamWas = React.useRef(prefs.roam);
         React.useEffect(() => {
@@ -3985,6 +4020,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
             if (!info) return;
             cardDragRef.current = null;
             if (info.moved && dragGuard) dragGuard.current = true;
+            if (info.moved) rememberCardPos(info.last);
           },
         };
 
