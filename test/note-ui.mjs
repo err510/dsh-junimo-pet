@@ -1144,8 +1144,9 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
 
 /* 18. 重挂载（≈重启）后 allDay 不丢 */
 {
-  await act(async () => { root.unmount(); });
+  await act(async () => { activeRoot.unmount(); });
   const root2 = ReactDOMClient.createRoot(document.getElementById('app'));
+  activeRoot = root2;
   await act(async () => { root2.render(React.createElement(registered[0].Component)); });
   await flush(150);
   const pet = document.querySelector('.jp-pet');
@@ -2557,7 +2558,7 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
 
   /* 重新挂载 = 重启 */
   await act(async () => {
-    root.unmount();
+    activeRoot.unmount();
   });
   const root3 = ReactDOMClient.createRoot(document.getElementById('app'));
   activeRoot = root3;
@@ -2657,10 +2658,17 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   const cleared = Object.assign({}, T.peek().prefs, { cardLeft: null, cardTop: null });
   T.put({ prefs: cleared });
   win.localStorage.setItem('dsh-junimo-pet:v1', JSON.stringify(cleared));
-  /* 动一下宠物让卡片重新摆位，然后等防抖写盘 */
-  T.put({ prefs: Object.assign({}, cleared, { x: (cleared.x || 0) + 7 }) });
+  /* 全新挂载：没有存下的位置，卡片只能自动摆 → 这个位置也要落盘 */
+  await act(async () => {
+    activeRoot.unmount();
+  });
+  const root5 = ReactDOMClient.createRoot(document.getElementById('app'));
+  activeRoot = root5;
+  await act(async () => {
+    root5.render(React.createElement(registered[0].Component));
+  });
   await flush(900);
-  const p = T.peek().prefs;
+  const p = win.__junimoTestHooks.peek().prefs;
   check(
     typeof p.cardLeft === 'number' && typeof p.cardTop === 'number',
     '35 没拖过也会把卡片位置存下来',
@@ -2668,6 +2676,117 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
   );
   const stored = JSON.parse(win.localStorage.getItem('dsh-junimo-pet:v1') || '{}');
   check(typeof stored.cardLeft === 'number', '35 位置真的写进了 localStorage', String(stored.cardLeft));
+}
+
+/* 36. 漫游时绕开便签面板 */
+{
+  const T = win.__junimoTestHooks;
+  T.put({
+    prefs: Object.assign({}, T.peek().prefs, { roam: true, still: false, noteOpen: true, size: 96, x: 60, y: 60 }),
+    dialog: null,
+    talkCard: null,
+    seatId: null,
+    recaps: {},
+    pinnedUntil: 0,
+    dismissedAt: 0,
+    closedAt: 0,
+  });
+  await flush(200);
+  const noteEl = document.querySelector('[data-junimo-note]');
+  check(Boolean(noteEl), '36 便签面板在场（漫游测试的前提）');
+  /* jsdom 量不到真实尺寸，直接把面板区域钉在屏幕中间 */
+  const panel = { left: 360, top: 200, width: 300, height: 320, right: 660, bottom: 520 };
+  const original = noteEl.getBoundingClientRect;
+  noteEl.getBoundingClientRect = () => panel;
+  const boxes = T.obstacles();
+  const covered = boxes.some(
+    (b) => Math.round(b.left) === panel.left && Math.round(b.top) === panel.top && Math.round(b.width) === panel.width,
+  );
+  check(covered, '36 便签面板被算进漫游障碍', JSON.stringify(boxes));
+  const inside = [];
+  try {
+    for (let i = 0; i < 5; i += 1) {
+      await flush(900);
+      const p = T.peek().prefs;
+      const box = { left: p.x, top: p.y, right: p.x + p.size, bottom: p.y + p.size };
+      if (box.right > panel.left && box.left < panel.right && box.bottom > panel.top && box.top < panel.bottom) {
+        inside.push([p.x, p.y]);
+      }
+    }
+  } finally {
+    noteEl.getBoundingClientRect = original;
+  }
+  check(inside.length === 0, '36 漫游时不会走进便签面板', JSON.stringify(inside.slice(0, 3)));
+  const moved = T.peek().prefs;
+  check(moved.x !== 60 || moved.y !== 60, '36 漫游真的走动了（前提成立）', JSON.stringify([moved.x, moved.y]));
+  T.put({ prefs: Object.assign({}, T.peek().prefs, { roam: false, noteOpen: false }) });
+  await flush(120);
+}
+
+/* 37. 拖到左下角 → 重启后还在左下角（自动摆放不许覆盖用户定的位置） */
+{
+  const T = win.__junimoTestHooks;
+  T.put({
+    prefs: Object.assign({}, T.peek().prefs, {
+      roam: false,
+      still: true,
+      talk: true,
+      aiProvider: 'p',
+      aiModel: 'm',
+      noteOpen: false,
+    }),
+    seatId: 'sess-corner',
+    recaps: {},
+    dialog: null,
+    talkCard: null,
+    pinnedUntil: Date.now() + 60_000,
+    dismissedAt: 0,
+    closedAt: 0,
+  });
+  T.putRecap('sess-corner', { at: Date.now(), title: '会话 C', line: '角落里', points: [] });
+  await flush(200);
+
+  const cardAt = () => {
+    const el = document.querySelector('.jp-dlg:not(.jp-dlg-extra)');
+    if (!el) return { left: NaN, top: NaN };
+    return { left: parseFloat(el.style.left) || 0, top: parseFloat(el.style.top) || 0 };
+  };
+  const cardEl = document.querySelector('.jp-dlg:not(.jp-dlg-extra)');
+  const from = cardAt();
+  const mx = 0 - from.left;
+  const my = 648 - from.top;
+  cardEl.dispatchEvent(new win.MouseEvent('pointerdown', { bubbles: true, clientX: 0, clientY: 0 }));
+  cardEl.dispatchEvent(new win.MouseEvent('pointermove', { bubbles: true, clientX: mx, clientY: my }));
+  cardEl.dispatchEvent(new win.MouseEvent('pointerup', { bubbles: true, clientX: mx, clientY: my }));
+  await flush(160);
+  const atCorner = cardAt();
+  check(atCorner.left === 0 && atCorner.top === 648, '37 卡片被拖到左下角', JSON.stringify([atCorner.left, atCorner.top]));
+  const savedDrag = JSON.parse(win.localStorage.getItem('dsh-junimo-pet:v1') || '{}');
+  check(savedDrag.cardLeft === 0 && savedDrag.cardTop === 648, '37 左下角的位置存下来了', JSON.stringify([savedDrag.cardLeft, savedDrag.cardTop]));
+
+  /* 宠物挪个位置，让「自动摆放」的防抖计时器有机会写盘 */
+  T.put({ prefs: Object.assign({}, T.peek().prefs, { x: 300, y: 100 }) });
+  await flush(900);
+  const savedLater = JSON.parse(win.localStorage.getItem('dsh-junimo-pet:v1') || '{}');
+  check(
+    savedLater.cardLeft === 0 && savedLater.cardTop === 648,
+    '37 自动摆放不会覆盖用户定下的位置',
+    JSON.stringify([savedLater.cardLeft, savedLater.cardTop]),
+  );
+
+  /* 重启 */
+  await act(async () => {
+    activeRoot.unmount();
+  });
+  const root6 = ReactDOMClient.createRoot(document.getElementById('app'));
+  activeRoot = root6;
+  await act(async () => {
+    root6.render(React.createElement(registered[0].Component));
+  });
+  await flush(260);
+  const back = cardAt();
+  check(back.left === 0 && back.top === 648, '37 重启后卡片回到左下角', JSON.stringify([back.left, back.top]));
+  T.put({ prefs: Object.assign({}, win.__junimoTestHooks.peek().prefs, { talk: false }) });
 }
 
 const failed = results.filter((r) => !r.ok);

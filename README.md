@@ -446,7 +446,7 @@ junimo-pet/
 node test/nudge-timeline.mjs    # 33 项断言：提醒时机、气泡、卡片、回复完成卡片
 node test/excerpt-budget.mjs    # 22 项断言：摘录预算、动作台账、脱敏
 node test/organize.mjs          # 36 项断言：整理接口、JSON 容错、本地时间、日期滑移、全天判定（假模型，不联网）
-node test/note-ui.mjs           # 434 项断言：面板拖动/缩放/分隔、折叠方向与钉边位置、排序、合并、清空确认、Markdown 复制、编辑（含时间）、整块记事、全天倒计时、悬停气泡、卡片翻页/复制/停重试、卡片摆放与拖拽、动作帧与漫游、归位落点、跟随与避让、右键菜单（可选，需 jsdom）
+node test/note-ui.mjs           # 442 项断言：面板拖动/缩放/分隔、折叠方向与钉边位置、排序、合并、清空确认、Markdown 复制、编辑（含时间）、整块记事、全天倒计时、悬停气泡、卡片翻页/复制/停重试、卡片摆放与拖拽、动作帧与漫游、归位落点、跟随与避让、右键菜单（可选，需 jsdom）
 ```
 
 `note-ui.mjs` 需要 `jsdom` / `react` / `react-dom`（`npm i --no-save jsdom react@18 react-dom@18`）；装不上会打印 SKIP 并以 0 退出，不影响其他测试。
