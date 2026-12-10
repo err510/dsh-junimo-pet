@@ -81,8 +81,17 @@ let reply = {
   ],
   notes: ['今天下雨了，睡得很好'],
 };
+/* 宿主推给客户端的命令（junimo_emote 走这里） */
+let commandQueue = [];
+let commandSeq = 0;
 globalThis.fetch = (url, init) => {
   const target = String(url);
+  if (target.indexOf('/commands') >= 0) {
+    const items = commandQueue.slice();
+    commandQueue = [];
+    commandSeq += items.length;
+    return Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true, seq: commandSeq, items }) });
+  }
   /* 模型列表单独给一份，别混进 /organize 的调用记录 */
   if (target.indexOf('/models') >= 0) {
     return Promise.resolve({
@@ -2223,14 +2232,44 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
     Object.defineProperty(el7, 'offsetHeight', { configurable: true, get: () => 240 });
   }
 
+  /* junimo_emote 带 note：备注卡是临时的，不能一直盖住摘要卡 */
+  {
+    T.put({ dialog: null, seatId: 'sess-emote', recaps: {}, dismissedAt: Date.now() });
+    await flush(60);
+    setPrefs({ roam: false, still: true });
+    T.put({ seatId: 'sess-emote', pinnedUntil: Date.now() + 60_000, dismissedAt: 0, closedAt: 0 });
+    T.putRecap('sess-emote', { at: 401, title: '会话', line: '摘要在这', points: [] });
+    for (let i = 0; i < 30 && !document.querySelector('.jp-dlg'); i += 1) await flush(20);
+    await flush(140);
+    commandQueue.push({ emote: 'note', note: '我来看看', sessionId: 'sess-emote' });
+    await flush(2900);
+    check((T.peek().dialog || {}).kind === 'emote', '31 表情备注变成了一张提醒卡', JSON.stringify(T.peek().dialog));
+    const withNote = document.querySelector('.jp-dlg');
+    check(Boolean(withNote) && String(withNote.textContent).includes('我来看看'), '31 备注内容显示出来了', withNote ? String(withNote.textContent).slice(0, 40) : 'no card');
+    T.clearAlert();
+    await flush(160);
+    check(!T.peek().dialog, '31 表情备注能被收掉');
+    const afterNote = document.querySelector('.jp-dlg');
+    check(
+      Boolean(afterNote) && String(afterNote.textContent).includes('摘要在这'),
+      '31 收掉备注后摘要卡片自己回来',
+      afterNote ? String(afterNote.textContent).slice(0, 60) : 'no card',
+    );
+  }
+
   /* 压力测试：反复折叠/展开/拖动，始终不溢出、不重叠 */
   {
     setPrefs({ roam: false, still: true });
     await flush(120);
-    const el = document.querySelector('.jp-dlg');
     const cw = 300;
     const ch = 240;
-    Object.defineProperty(el, 'offsetHeight', { configurable: true, get: () => ch });
+    /* 卡片元素可能被重建过：每步都重新取一次，并把「实测高度」钉成 ch */
+    const pinHeight = () => {
+      const node = document.querySelector('.jp-dlg');
+      if (node) Object.defineProperty(node, 'offsetHeight', { configurable: true, get: () => ch });
+    };
+    pinHeight();
+    await flush(200);
     const bad = [];
     const audit = (tag) => {
       const c = cardRectNow();
@@ -2241,8 +2280,11 @@ check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').no
         bad.push(tag + ' overlap ' + JSON.stringify([p.x, p.y, c.left, c.top]));
       }
     };
+    await flush(300);
     audit('start');
     for (let i = 0; i < 24; i += 1) {
+      pinHeight();
+      const el = document.querySelector('.jp-dlg');
       const kind = i % 3;
       if (kind === 0) {
         el.querySelector('.jp-dlg-head').dispatchEvent(new win.MouseEvent('click', { bubbles: true }));

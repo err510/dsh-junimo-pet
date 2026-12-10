@@ -3623,13 +3623,26 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
         /* 布局裁决：只在这里保证「不溢出屏幕、不互相遮挡」。
            每次渲染后检查，违反就修一处然后重新渲染，最多两轮就收敛。
            折叠、展开、拖边、拖拽、窗口缩放都走同一条路径。 */
-        React.useLayoutEffect(() => {
+        const resolveLayout = () => {
           if (dragging || cardDragRef.current) return;
           const vw = window.innerWidth || 1024;
           const vh = window.innerHeight || 768;
           const now = store.get().prefs;
-          const w = cardBox.w || 300;
-          const h = cardBox.h || 120;
+          let w = cardBox.w || 300;
+          let h = cardBox.h || 120;
+          /* 尺寸直接量 DOM：字体加载、换内容都可能让卡片变高而不触发渲染 */
+          const el = dlgRef.current;
+          if (el) {
+            const box = typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect() : null;
+            const dw = (box && box.width) || el.offsetWidth || w;
+            const dh = (box && box.height) || el.offsetHeight || h;
+            if (dw !== cardBox.w || dh !== cardBox.h) {
+              setCardBox({ w: dw, h: dh });
+              return;
+            }
+            w = dw;
+            h = dh;
+          }
           const raw = cardPos && cardPos.key === dlgKey ? cardPos : dlgPos;
 
           /* 1) 卡片溢出 → 按当前尺寸夹回视口 */
@@ -3690,7 +3703,21 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
               }
             }
           }
+        };
+        /* 每次渲染后检查一遍；另外每 400ms 兜底一次——
+           有些重叠是「没有渲染」的情况下产生的（比如卡片刚从提醒切回摘要），
+           只靠 effect 会一直冻着 */
+        React.useLayoutEffect(() => {
+          resolveLayout();
         });
+        const resolveRef = React.useRef(null);
+        resolveRef.current = resolveLayout;
+        React.useEffect(() => {
+          const id = window.setInterval(() => {
+            if (resolveRef.current) resolveRef.current();
+          }, 400);
+          return () => window.clearInterval(id);
+        }, []);
 
         React.useEffect(() => {
           const card = dlgRef.current;
@@ -5763,6 +5790,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         });
 
         /* commands the agent pushes through the junimo_emote tool */
+        let emoteCardTimer = 0;
         let cmdSeq = 0;
         let cmdTimer = window.setInterval(() => {
           pollCommands(cmdSeq, (item) => {
@@ -5775,7 +5803,14 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
               const who = item.sessionId
                 ? label(() => (watcher && watcher.labelOf ? watcher.labelOf(item.sessionId) : ''))
                 : '';
-              store.set({ dialog: { title: who, line: String(item.note), points: [], at: Date.now(), kind: 'emote' } });
+              const at = Date.now();
+              store.set({ dialog: { title: who, line: String(item.note), points: [], at, kind: 'emote' } });
+              /* 备注是临时说的：12 秒后自己收掉，别一直挡着摘要卡片 */
+              window.clearTimeout(emoteCardTimer);
+              emoteCardTimer = window.setTimeout(() => {
+                const cur = store.get();
+                if (cur.dialog && cur.dialog.at === at && cur.dialog.kind === 'emote') store.set({ dialog: null });
+              }, 12000);
             }
           }).then((seq) => {
             cmdSeq = seq;
@@ -5824,9 +5859,10 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
            card is whatever was there (a recap, usually); if there was none the
            card simply goes away. */
         function clearAlertCard() {
-          if (!alertCard) return;
           const current = store.get();
-          const mine = current.dialog && current.dialog.at === alertCard;
+          /* 表情备注（junimo_emote 带 note）也是一张临时卡：它没有 alertCard 编号，
+             但同样必须能收掉，否则它会一直盖住摘要卡片 */
+          const mine = current.dialog && (current.dialog.at === alertCard || current.dialog.kind === 'emote');
           alertCard = 0;
           alertKind = '';
           if (!mine) return;
