@@ -2161,6 +2161,8 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
 .jp-note-clear:hover{background:#f3dcc4;color:#8a2f1c}
 .jp-note-clear-armed{background:#d4553b;border-color:#a83a24;color:#fff6f2;font-weight:600}
 .jp-note-clear-armed:hover{background:#c0452d;color:#fff6f2}
+.jp-note-add{flex:0 0 auto;padding:0 6px;border:1px solid #c9a668;background:#f6e6c4;color:#7a4a21;font:inherit;font-size:.85em;line-height:1.4;cursor:pointer}
+.jp-note-add:hover{background:#efd9ab}
 .jp-note-copy{flex:0 0 auto;padding:0 5px;border:1px solid #c9a668;background:#f6e6c4;color:#7a4a21;font:inherit;font-size:.85em;line-height:1.4;cursor:pointer}
 .jp-note-copy:hover{background:#efd9ab}
 .jp-note-list{overflow-y:auto;overscroll-behavior:contain;min-height:0;flex:1 1 auto;display:flex;flex-direction:column;gap:3px;padding:2px 0}
@@ -4796,6 +4798,14 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
     }
 
     /* 再次整理时：重合的更新，新的追加，已有的勾选状态不丢 */
+    /* 手动新增时，列表末尾临时插一行给编辑器用；这个 id 不会存进 note.todos */
+    const NEW_TODO_ID = '__new__';
+
+    /* 手动添加的待办用这个 id，跟 AI 带回来的 t<stamp>-<index>-<rand> 区分开 */
+    function makeTodoId() {
+      return 't' + Date.now() + '-m-' + Math.random().toString(36).slice(2, 6);
+    }
+
     function mergeTodos(existing, incoming, stamp) {
       const out = existing.map((item) => Object.assign({}, item));
       incoming.forEach((item, index) => {
@@ -5464,7 +5474,8 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
 
       const startEdit = (kind, id) => {
         if (kind === 'todo') {
-          const row = note.todos.find((item) => item.id === id) || {};
+          /* id 为 null = 手动新增一条 */
+          const row = (id == null ? {} : note.todos.find((item) => item.id === id)) || {};
           setDraft(String(row.text == null ? '' : row.text));
           const whole = row.allDay === true;
           setDraftAllDay(whole);
@@ -5495,11 +5506,17 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
             return;
           }
           const due = fromLocalInput(draftDue);
-          update({
-            todos: note.todos.map((item) =>
-              item.id === editing.id ? Object.assign({}, item, { text, due, allDay: Boolean(due) && draftAllDay }) : item,
-            ),
-          });
+          const allDay = Boolean(due) && draftAllDay;
+          if (editing.id == null) {
+            /* 手动新增：排在最后，默认未完成 */
+            update({ todos: note.todos.concat([{ id: makeTodoId(), text, due, allDay, done: false }]) });
+          } else {
+            update({
+              todos: note.todos.map((item) =>
+                item.id === editing.id ? Object.assign({}, item, { text, due, allDay }) : item,
+              ),
+            });
+          }
         } else {
           const lines = draft
             .split('\n')
@@ -5532,6 +5549,10 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
       const keepNotes = autoHeight && frozen.notes > 0 ? { flex: '0 0 ' + frozen.notes + 'px' } : { flex: '1 1 auto' };
 
       const visibleTodos = sortTodos(Array.isArray(note.todos) ? note.todos : []);
+      const addingTodo = Boolean(editing && editing.kind === 'todo' && editing.id == null);
+      const todoRows = addingTodo
+        ? visibleTodos.concat([{ id: NEW_TODO_ID, text: '', done: false, due: null, allDay: false }])
+        : visibleTodos;
 
       const style = {
         position: 'fixed',
@@ -5743,6 +5764,16 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
                 ),
                 h(
                   'button',
+                  {
+                    type: 'button',
+                    className: 'jp-note-add',
+                    onClick: () => startEdit('todo', null),
+                    title: '添加一条待办',
+                  },
+                  '＋',
+                ),
+                h(
+                  'button',
                   { type: 'button', className: 'jp-note-copy', onClick: copyTodos, title: '复制待办为 Markdown（不含倒计时）' },
                   copied === 'todos' ? '已复制' : '复制',
                 ),
@@ -5753,14 +5784,14 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
               : h(
               'div',
               { className: 'jp-note-list' },
-              visibleTodos.length
-                ? visibleTodos.map((item) =>
+              todoRows.length
+                ? todoRows.map((item) =>
                     h(
                       'div',
                       {
                         key: item.id,
                         className: 'jp-note-item' + (item.done ? ' jp-note-done' : ''),
-                        onContextMenu: (e) => openMenu('todo', item.id, e),
+                        onContextMenu: item.id === NEW_TODO_ID ? undefined : (e) => openMenu('todo', item.id, e),
                         onMouseEnter: (e) => {
                           if (item.due) setDueTip({ text: dueText(item.due, item.allDay), x: e.clientX, y: e.clientY });
                         },
@@ -5769,7 +5800,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
                         },
                         onMouseLeave: () => setDueTip(null),
                       },
-                      editing && editing.kind === 'todo' && editing.id === item.id
+                      editing && editing.kind === 'todo' && (editing.id === item.id || item.id === NEW_TODO_ID)
                         ? todoEditor()
                         : [
                             h('input', {
@@ -5862,7 +5893,11 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
                 onPointerDown: (e) => e.stopPropagation(),
               },
               h('button', { type: 'button', onClick: () => startEdit(itemMenu.kind, itemMenu.id) }, '编辑'),
-              h('button', { type: 'button', className: 'jp-note-danger', onClick: () => removeItem(itemMenu.kind, itemMenu.id) }, '删除'),
+              /* 记事是一整块，右键「删除」等于一次清空全部内容，太容易误触；
+                 只留「编辑」（在里面删行），清空走标题栏的「清空」二次确认 */
+              itemMenu.kind === 'todo'
+                ? h('button', { type: 'button', className: 'jp-note-danger', onClick: () => removeItem('todo', itemMenu.id) }, '删除')
+                : null,
             )
           : null,
         panelCollapsed

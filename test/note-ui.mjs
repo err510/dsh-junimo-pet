@@ -695,20 +695,99 @@ if (area) {
   }
 }
 
-/* 17. 右键删除记事 = 清空整块 */
+/* 17. 记事右键菜单没有「删除」：记事是一整块，右键删除等于一次清空全部，太容易误触 */
 const notesList2 = [...document.querySelectorAll('.jp-note-list')].pop();
 await act(async () => {
   notesList2.dispatchEvent(new win.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 400, clientY: 300 }));
 });
 await flush();
 const notesMenu2 = document.querySelector('.jp-note-menu');
-const notesDel = notesMenu2 && [...notesMenu2.querySelectorAll('button')].find((b) => b.textContent.trim() === '删除');
-if (notesDel) {
-  await pointer(notesDel, 'pointerdown', 420, 320);
-  await click(notesDel);
+const noteBtns = notesMenu2 ? [...notesMenu2.querySelectorAll('button')].map((b) => b.textContent.trim()) : [];
+check(noteBtns.includes('编辑'), '记事右键菜单有「编辑」', JSON.stringify(noteBtns));
+check(!noteBtns.includes('删除'), '记事右键菜单去掉了「删除」', JSON.stringify(noteBtns));
+/* 关掉菜单 */
+await act(async () => {
+  document.body.dispatchEvent(new win.MouseEvent('pointerdown', { bubbles: true }));
+});
+await flush();
+/* 待办右键菜单还留着「删除」 */
+{
+  const todoRow = document.querySelector('.jp-note-item');
+  if (todoRow) {
+    await act(async () => {
+      todoRow.dispatchEvent(new win.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 400, clientY: 300 }));
+    });
+    await flush();
+    const todoMenu = document.querySelector('.jp-note-menu');
+    const todoBtns = todoMenu ? [...todoMenu.querySelectorAll('button')].map((b) => b.textContent.trim()) : [];
+    check(todoBtns.includes('删除'), '待办右键菜单仍然有「删除」', JSON.stringify(todoBtns));
+    await act(async () => {
+      document.body.dispatchEvent(new win.MouseEvent('pointerdown', { bubbles: true }));
+    });
+    await flush();
+  }
 }
-check(document.querySelectorAll('.jp-note-line').length === 0, '右键删除记事清空整块');
-check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').notes || []).length === 0, '记事清空已保存');
+/* 记事改走标题栏的「清空」（二次确认） */
+{
+  const notesClear = document.querySelector('.jp-note-sec.jp-note-notes .jp-note-clear');
+  if (notesClear) {
+    await click(notesClear);
+    await flush();
+    await click(notesClear);
+    await flush();
+  }
+  check(document.querySelectorAll('.jp-note-line').length === 0, '记事能通过「清空」清掉');
+  check((JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}').notes || []).length === 0, '记事清空已保存');
+}
+
+/* 17.2 手动添加待办：标题栏的「＋」开一行编辑器 */
+{
+  const addBtn = document.querySelector('.jp-note-add');
+  check(Boolean(addBtn), '待办标题栏有「＋」添加按钮');
+  const before = document.querySelectorAll('.jp-note-item').length;
+  if (addBtn) {
+    await click(addBtn);
+    await flush();
+  }
+  check(document.querySelectorAll('.jp-note-item').length === before + 1, '点「＋」多出一行待编辑的待办');
+  const input = document.querySelector('.jp-note-item .jp-note-edit');
+  check(Boolean(input), '新待办直接进入编辑状态');
+  if (input) {
+    const setter = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value').set;
+    await act(async () => {
+      setter.call(input, '自己加的待办');
+      input.dispatchEvent(new win.Event('input', { bubbles: true }));
+    });
+    await flush();
+    await act(async () => {
+      input.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
+    await flush();
+    const saved = JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}');
+    const added = (saved.todos || []).find((t) => t.text === '自己加的待办');
+    check(Boolean(added), '手动添加的待办存下来了', JSON.stringify((saved.todos || []).map((t) => t.text)));
+    check(Boolean(added) && added.done === false, '新待办默认未完成');
+    check(Boolean(added) && /^t\d+-m-/.test(added.id), '手动待办有自己的 id', added && added.id);
+    check((saved.todos || []).length === before + 1, '没有多出重复条目', String((saved.todos || []).length));
+  }
+  /* 空白内容按回车不新增 */
+  {
+    const countNow = document.querySelectorAll('.jp-note-item').length;
+    const add2 = document.querySelector('.jp-note-add');
+    if (add2) {
+      await click(add2);
+      await flush();
+    }
+    const input2 = document.querySelector('.jp-note-item .jp-note-edit');
+    if (input2) {
+      await act(async () => {
+        input2.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      });
+      await flush();
+    }
+    check(document.querySelectorAll('.jp-note-item').length === countNow, '空内容回车不新增待办');
+  }
+}
 
 /* 17.5 折叠后关掉便签再打开，展开要回到折叠前的高度（回归 m07657） */
 {
