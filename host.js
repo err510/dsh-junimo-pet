@@ -689,6 +689,9 @@ export function createJunimoHost(ctx, config) {
         };
         touchRow(row);
       }
+      /* 老版本 DSH 里这个事件可能不是 waterfall：没有结算回调就只记「在等我」，
+         别在这里抛错，否则会把审批链路一起打断 */
+      if (typeof next !== 'function') return undefined;
       const settle = () => {
         if (row && row.pending) {
           row.pending = null;

@@ -155,6 +155,56 @@ const rowOf = (payload, id) => (payload.sessions || []).find((row) => row.id ===
   check(!rowOf(await getStatus(host), 'session-f'), '移除后不再返回');
 }
 
+/* 7. 旧版 DSH（0.2.x）：agents 服务不在，也要能起来，只是表空着 */
+{
+  const handlers = new Map();
+  const ctx = {
+    effect: (fn) => fn(),
+    on(name, fn) {
+      if (!handlers.has(name)) handlers.set(name, []);
+      handlers.get(name).push(fn);
+      return () => {};
+    },
+    get() {
+      return undefined;
+    },
+    webServer: { register: () => () => {} },
+  };
+  const host = createJunimoHost(ctx, {});
+  const got = await getStatus(host);
+  check(got.ok === true && got.sessions.length === 0, '没有 agents 服务时照样能起来', JSON.stringify(got));
+}
+
+/* 8. 旧版 DSH：审批事件不是 waterfall（不给 next），只记「在等我」，不许抛错打断审批 */
+{
+  const { host, emit } = make();
+  emit('api-session/added', { id: 'session-g', title: '旧版会话' });
+  let threw = null;
+  try {
+    emit('approval/request', { agent: { id: 'session-g' }, toolName: 'Bash', reason: '要跑命令' });
+  } catch (error) {
+    threw = error;
+  }
+  check(!threw, '审批事件没有 next 也不抛错', threw && threw.message);
+  const row = rowOf(await getStatus(host), 'session-g');
+  check(Boolean(row && row.pending && row.pending.toolName === 'Bash'), '没有 next 也记下了在等我审批', JSON.stringify(row));
+}
+
+/* 9. 旧版 DSH：提问事件同理 */
+{
+  const { host, emit } = make();
+  emit('api-session/added', { id: 'session-h', title: '旧版会话' });
+  let threw = null;
+  try {
+    emit('user-questions/request', { agent: { id: 'session-h' }, questions: [{ id: 'q1', question: '选哪个？' }] });
+  } catch (error) {
+    threw = error;
+  }
+  check(!threw, '提问事件没有 next 也不抛错', threw && threw.message);
+  const row = rowOf(await getStatus(host), 'session-h');
+  check(Boolean(row && row.pending && row.pending.reason === '选哪个？'), '没有 next 也记下了在等我回答', JSON.stringify(row));
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(failed.length ? 'FAILED ' + failed.length + ' / ' + results.length : 'OK  会话状态监视（宿主侧）全部通过');
 process.exit(failed.length ? 1 : 0);
