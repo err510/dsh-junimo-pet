@@ -1,0 +1,160 @@
+/* 会话状态监视（宿主侧）测试：不需要 DSH，也不联网。
+   0.3 起浏览器拿不到会话状态，插件改成「宿主听事件 + 浏览器轮询 /status」，
+   这个文件盯的就是那层转发：谁在跑、谁在等我审批、标题对不对。 */
+import assert from 'node:assert';
+import { EventEmitter } from 'node:events';
+
+const { createJunimoHost } = await import('../host.js');
+
+const results = [];
+const check = (ok, label, detail) => {
+  results.push({ ok, label });
+  console.log((ok ? 'PASS  ' : 'FAIL  ') + label + (ok || !detail ? '' : '  ← ' + detail));
+};
+
+const make = (agents) => {
+  const handlers = new Map();
+  const ctx = {
+    effect: (fn) => fn(),
+    on(name, fn) {
+      if (!handlers.has(name)) handlers.set(name, []);
+      handlers.get(name).push(fn);
+      return () => {};
+    },
+    get(name) {
+      if (name === 'agents') return { list: () => agents || [] };
+      return undefined;
+    },
+    webServer: { register: () => () => {} },
+  };
+  const host = createJunimoHost(ctx, {});
+  const emit = (name, ...args) => {
+    for (const fn of handlers.get(name) || []) fn(...args);
+  };
+  return { host, emit, handlers };
+};
+
+const getStatus = async (host) => {
+  const req = new EventEmitter();
+  req.method = 'GET';
+  req.url = '/api/junimo-pet/status';
+  req.destroy = () => {};
+  const out = { body: '' };
+  const res = { setHeader() {}, end(text) { out.body = text; return Promise.resolve(); } };
+  await host.route.handler(req, res);
+  return JSON.parse(out.body || '{}');
+};
+
+const rowOf = (payload, id) => (payload.sessions || []).find((row) => row.id === id) || null;
+
+/* 1. 空着启动：没有会话，也不报错 */
+{
+  const { host } = make();
+  const got = await getStatus(host);
+  check(got.ok === true && Array.isArray(got.sessions) && got.sessions.length === 0, '没会话时 GET /status 返回空表', JSON.stringify(got));
+}
+
+/* 2. 正在跑的会话 + 标题 */
+{
+  const { host, emit } = make();
+  emit('api-session/added', { id: 'session-a', title: '迁移子域名' });
+  emit('api-session/status', 'session-a', true);
+  const row = rowOf(await getStatus(host), 'session-a');
+  check(!!row && row.running === true, 'api-session/status 把会话标成在跑', JSON.stringify(row));
+  check(!!row && row.title === '迁移子域名', 'api-session/added 带上标题', JSON.stringify(row));
+
+  emit('agent/status', { agent: { id: 'session-a', session: { header: { title: '迁移子域名（改过）' } } }, status: 'idle' });
+  const after = rowOf(await getStatus(host), 'session-a');
+  check(!!after && after.running === false, 'agent/status idle 后不再是 running', JSON.stringify(after));
+  check(!!after && after.title === '迁移子域名（改过）', 'agent 上的标题优先更新', JSON.stringify(after));
+}
+
+/* 3. 插件启动时已经在跑的会话：先当在跑，idle 才算「回复完了」 */
+{
+  const { host, emit } = make([{ id: 'session-live', session: { header: { title: '在跑的' } } }]);
+  const row = rowOf(await getStatus(host), 'session-live');
+  check(!!row && row.running === true, '启动时活着的 agent 视为在跑', JSON.stringify(row));
+  emit('agent/status', { agent: { id: 'session-live' }, status: 'idle' });
+  const after = rowOf(await getStatus(host), 'session-live');
+  check(!!after && after.running === false, '随后 idle 正确翻转', JSON.stringify(after));
+}
+
+/* 4. 审批与提问的 pending 生命周期 */
+{
+  const handlers = new Map();
+  const ctx = {
+    effect: (fn) => fn(),
+    on(name, fn) {
+      if (!handlers.has(name)) handlers.set(name, []);
+      handlers.get(name).push(fn);
+      return () => {};
+    },
+    get: () => undefined,
+    webServer: { register: () => () => {} },
+  };
+  const host = createJunimoHost(ctx, {});
+  const fire = (name, ...args) => {
+    const list = handlers.get(name) || [];
+    return list.map((fn) => fn(...args));
+  };
+
+  const approval = handlers.get('approval/request') || [];
+  check(approval.length === 1, '注册了 approval/request 监听', String(approval.length));
+  const questions = handlers.get('user-questions/request') || [];
+  check(questions.length === 1, '注册了 user-questions/request 监听', String(questions.length));
+
+  /* 审批：next() 还没结算时，pending 在 */
+  let settle;
+  const gate = new Promise((resolve) => {
+    settle = resolve;
+  });
+  const outcome = approval[0](
+    { agent: { id: 'session-c' }, toolName: 'bash', callId: 'call-1', reason: '要写文件' },
+    () => gate.then(() => 'allowed-once'),
+  );
+  const during = rowOf(await getStatus(host), 'session-c');
+  check(!!during && during.pending && during.pending.key === 'call-1', '等审批时 pending 有 key', JSON.stringify(during));
+  check(!!during && during.pending.toolName === 'bash', 'pending 带工具名', JSON.stringify(during));
+  settle();
+  const decided = await outcome;
+  check(decided === 'allowed-once', 'next() 的结果原样返回', String(decided));
+  const after = rowOf(await getStatus(host), 'session-c');
+  check(!!after && after.pending === null, '处理完 pending 清空', JSON.stringify(after));
+
+  /* 提问：key 用 callId，reason 用第一问 */
+  let settleAsk;
+  const askGate = new Promise((resolve) => {
+    settleAsk = resolve;
+  });
+  const asked = questions[0](
+    { agent: { id: 'session-d' }, questions: [{ id: 'q1', question: '用哪个分支？' }], wait: { callId: 'ask-9' } },
+    () => askGate.then(() => ({ answers: [] })),
+  );
+  const askRow = rowOf(await getStatus(host), 'session-d');
+  check(!!askRow && askRow.pending && askRow.pending.key === 'ask-9', '提问的 pending key 用 callId', JSON.stringify(askRow));
+  check(!!askRow && askRow.pending.reason === '用哪个分支？', '提问的 pending 带问题文本', JSON.stringify(askRow));
+  settleAsk();
+  await asked;
+  const askAfter = rowOf(await getStatus(host), 'session-d');
+  check(!!askAfter && askAfter.pending === null, '回答后 pending 清空', JSON.stringify(askAfter));
+
+  /* next() 抛错也要清 pending，别把宠物永远卡在「等你」 */
+  const boom = handlers.get('approval/request')[0];
+  const failed = boom({ agent: { id: 'session-e' }, toolName: 'edit', callId: 'call-2' }, () => Promise.reject(new Error('nope')));
+  await failed.catch(() => {});
+  const boomRow = rowOf(await getStatus(host), 'session-e');
+  check(!!boomRow && boomRow.pending === null, 'next() 失败也清 pending', JSON.stringify(boomRow));
+}
+
+/* 6. 会话被移除 */
+{
+  const { host, emit } = make();
+  emit('api-session/added', { id: 'session-f', title: '临时' });
+  check(!!rowOf(await getStatus(host), 'session-f'), '加入后能看到');
+  emit('api-session/removed', 'session-f');
+  check(!rowOf(await getStatus(host), 'session-f'), '移除后不再返回');
+}
+
+const failed = results.filter((r) => !r.ok);
+console.log(failed.length ? 'FAILED ' + failed.length + ' / ' + results.length : 'OK  会话状态监视（宿主侧）全部通过');
+process.exit(failed.length ? 1 : 0);

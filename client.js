@@ -1823,6 +1823,56 @@ window.__ModuleLoader__.load({
       let statusSource = null;
       let pendingSource = null;
 
+      /* 0.3 起浏览器这边没有 `ctx.sessions.status` 了（会话状态搬到了宿主），
+         所以状态从插件自己的 /status 拿：宿主听 agent/status、approval/request
+         这些事件，这里每轮 tick 拉一次。旧版本的服务还在时照样一起读。 */
+      let hostRows = new Map();
+      let hostInFlight = false;
+
+      function refreshHost() {
+        if (hostInFlight || typeof fetch !== 'function') return;
+        let request;
+        try {
+          request = fetch(HOST_API + '/status', { headers: { accept: 'application/json' } });
+        } catch (error) {
+          return;
+        }
+        if (!request || typeof request.then !== 'function') return;
+        hostInFlight = true;
+        request
+          .then((res) => (res && res.ok ? res.json() : null))
+          .then((data) => {
+            hostInFlight = false;
+            if (!data || data.ok !== true || !Array.isArray(data.sessions)) return;
+            const next = new Map();
+            data.sessions.forEach((row) => {
+              if (!row || row.id == null) return;
+              next.set(String(row.id), {
+                title: typeof row.title === 'string' ? row.title : '',
+                running: row.running === true,
+                pending: row.pending || null,
+              });
+            });
+            hostRows = next;
+          })
+          .catch(() => {
+            hostInFlight = false;
+          });
+      }
+
+      function hostRow(id) {
+        const key = String(id == null ? '' : id);
+        if (!key) return null;
+        const direct = hostRows.get(key);
+        if (direct) return direct;
+        /* 会话 id 有 uuid / session-uuid 两种写法，对不上就按去掉前缀再找一次 */
+        const want = bareId(key);
+        for (const [rowId, row] of hostRows) {
+          if (bareId(rowId) === want) return row;
+        }
+        return null;
+      }
+
       const bind = (scope) => {
         if (!scope) return;
         const status =
@@ -1850,6 +1900,9 @@ window.__ModuleLoader__.load({
 
       function statusMap() {
         const merged = new Map();
+        hostRows.forEach((row, id) => {
+          merged.set(id, { running: row.running === true, title: row.title, pendingInteraction: row.pending });
+        });
         const absorb = (source) => {
           if (!readable(source)) return;
           let snapshot;
@@ -1877,6 +1930,9 @@ window.__ModuleLoader__.load({
 
       function pendingMap() {
         const merged = new Map();
+        hostRows.forEach((row, id) => {
+          if (row.pending) merged.set(id, row.pending);
+        });
         const absorb = (source) => {
           if (!readable(source)) return;
           let snapshot;
@@ -1901,6 +1957,8 @@ window.__ModuleLoader__.load({
       }
 
       function sessionTitle(id) {
+        const host = hostRow(id);
+        if (host && host.title) return String(host.title);
         try {
           const list = ctx.sessions && ctx.sessions.list && ctx.sessions.list.getSnapshot
             ? ctx.sessions.list.getSnapshot()
@@ -1960,6 +2018,9 @@ window.__ModuleLoader__.load({
 
       function tick() {
         if (stopped) return;
+        /* 拉一次宿主那边的最新状态：拉回来的是上一次请求的结果，
+           所以这里只管发，读的是 hostRows 里已有的快照 */
+        refreshHost();
         let statuses;
         let pending;
         try {

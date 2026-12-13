@@ -450,6 +450,7 @@ async function complete(ctx, { provider, model, system, prompt, maxTokens, timeo
       signal: controller.signal,
     });
     let text = '';
+    let truncated = false;
     for await (const chunk of iterable) {
       if (!chunk || typeof chunk !== 'object') continue;
       if (chunk.type === 'text-delta' && chunk.text) text += chunk.text;
@@ -459,7 +460,13 @@ async function complete(ctx, { provider, model, system, prompt, maxTokens, timeo
           throw new Error((reason.failure && reason.failure.message) || 'model call failed');
         }
         if (reason.kind === 'aborted') throw new Error('model call aborted');
+        if (reason.kind === 'max-tokens') truncated = true;
       }
+    }
+    /* 一个字都没有时要说清楚是为什么：推理模型把额度烧在思考上，正文就是空的，
+       这种情况以前会静默地变成「没结果」，卡片上什么都看不到 */
+    if (!text.trim()) {
+      throw new Error(truncated ? '模型的输出额度被思考过程用完了（max-tokens），没有正文' : '模型没有输出正文');
     }
     return text.trim();
   } finally {
@@ -643,6 +650,156 @@ export function createJunimoHost(ctx, config) {
     return seq;
   };
 
+  /* 会话监视：0.3 起浏览器那边拿不到「谁在跑、谁在等我审批」了
+     （`ctx.sessions.status` / `uiSession.pendingInteractions` 都没了），
+     所以改在宿主这边听事件，浏览器轮询 /status 取走。
+     监听都挂在 apply 的 context 上，插件卸载时自动摘掉。 */
+  const feedRows = new Map();
+  const feedRow = (id) => {
+    const key = String(id == null ? '' : id);
+    if (!key) return null;
+    let row = feedRows.get(key);
+    if (!row) {
+      row = { id: key, title: '', running: false, pending: null, at: 0 };
+      feedRows.set(key, row);
+    }
+    return row;
+  };
+  const titleOfAgent = (agent) => {
+    try {
+      const title = agent && agent.session && agent.session.header ? agent.session.header.title : '';
+      return typeof title === 'string' ? title : '';
+    } catch (error) {
+      return '';
+    }
+  };
+  const touchRow = (row) => {
+    if (row) row.at = Date.now();
+  };
+  /* 一个审批/提问从开始到有结果算一次「等我」：key 变了才提醒，同一个 key 不重复叫 */
+  const watchPending = (eventName, readKey, readTool, readReason) => {
+    if (typeof ctx.on !== 'function') return;
+    ctx.on(eventName, (request, next) => {
+      const row = feedRow(request && request.agent ? request.agent.id : '');
+      if (row) {
+        row.pending = {
+          key: String(readKey(request) || 'pending'),
+          toolName: String(readTool(request) || ''),
+          reason: String(readReason(request) || ''),
+        };
+        touchRow(row);
+      }
+      const settle = () => {
+        if (row && row.pending) {
+          row.pending = null;
+          touchRow(row);
+        }
+      };
+      let outcome;
+      try {
+        outcome = next();
+      } catch (error) {
+        settle();
+        throw error;
+      }
+      if (outcome && typeof outcome.then === 'function') {
+        return outcome.then(
+          (value) => {
+            settle();
+            return value;
+          },
+          (error) => {
+            settle();
+            throw error;
+          },
+        );
+      }
+      settle();
+      return outcome;
+    });
+  };
+
+  try {
+    const agents = ctx.get('agents');
+    if (agents && typeof agents.list === 'function') {
+      for (const agent of agents.list() || []) {
+        const row = feedRow(agent && agent.id);
+        if (!row) continue;
+        /* 插件刚装好时正在跑的会话：先当作在跑，等它 idle 才算「回复完了」 */
+        row.running = true;
+        const title = titleOfAgent(agent);
+        if (title) row.title = title;
+        touchRow(row);
+      }
+    }
+  } catch (error) {
+    /* 没有 agents 服务就只靠事件 */
+  }
+
+  if (typeof ctx.on === 'function') {
+    ctx.on('api-session/added', (summary) => {
+      const row = feedRow(summary && (summary.id || summary.sessionId));
+      if (!row) return;
+      const title = summary && (summary.title || summary.displayTitle || summary.name);
+      if (title) row.title = String(title);
+      if (summary && typeof summary.running === 'boolean') row.running = summary.running;
+      touchRow(row);
+    });
+    ctx.on('api-session/removed', (sessionId) => {
+      feedRows.delete(String(sessionId));
+    });
+    ctx.on('api-session/status', (sessionId, running) => {
+      const row = feedRow(sessionId);
+      if (!row) return;
+      row.running = running === true;
+      touchRow(row);
+    });
+    ctx.on('agent/status', (payload) => {
+      const agent = payload && payload.agent;
+      const row = feedRow(agent && agent.id);
+      if (!row) return;
+      row.running = payload.status === 'running';
+      const title = titleOfAgent(agent);
+      if (title) row.title = title;
+      touchRow(row);
+    });
+    ctx.on('agent/disposed', (payload) => {
+      const row = feedRow(payload && payload.agent ? payload.agent.id : '');
+      if (!row) return;
+      row.running = false;
+      touchRow(row);
+    });
+    /* 审批：key 用 callId（同一次请求只提醒一次），没有就退回工具名 */
+    watchPending(
+      'approval/request',
+      (request) => (request && (request.callId || request.toolName)) || '',
+      (request) => (request && request.toolName) || '',
+      (request) => (request && (request.reason || '')) || '',
+    );
+    /* 提问：一次 ask_user_question 里可能有几问，key 用第一问的 id */
+    watchPending(
+      'user-questions/request',
+      (request) => {
+        const first = request && Array.isArray(request.questions) ? request.questions[0] : null;
+        return (request && request.wait && request.wait.callId) || (first && first.id) || '';
+      },
+      () => 'ask_user_question',
+      (request) => {
+        const first = request && Array.isArray(request.questions) ? request.questions[0] : null;
+        return (first && (first.question || first.header)) || '';
+      },
+    );
+  }
+
+  const feedSnapshot = () =>
+    Array.from(feedRows.values()).map((row) => ({
+      id: row.id,
+      title: row.title,
+      running: row.running === true,
+      pending: row.pending,
+      at: row.at,
+    }));
+
   /* 会话标题：浏览器的会话列表字段各家不一样，宿主这边再兜一层 */
   const sessionTitleOf = async (sessionId) => {
     const sessions = ctx.get('sessions');
@@ -682,7 +839,8 @@ export function createJunimoHost(ctx, config) {
       model: route && route.model,
       system: SYSTEM_PROMPT,
       prompt,
-      maxTokens: 220,
+      /* 推理模型会先花额度思考：220 不够，正文会被挤成空字符串 */
+      maxTokens: 800,
       /* 本地小模型（llama.cpp 之类）首 token 可能要几十秒，30 秒不够 */
       timeoutMs: 120_000,
     });
@@ -735,6 +893,9 @@ export function createJunimoHost(ctx, config) {
         const since = Number(url.searchParams.get('since') || 0) || 0;
         const items = queue.filter((item) => item.id > since);
         return sendJson(res, 200, { ok: true, seq, items });
+      }
+      if (method === 'GET' && (tail === '/status' || tail === '/status/')) {
+        return sendJson(res, 200, { ok: true, at: Date.now(), sessions: feedSnapshot() });
       }
       if (method === 'POST' && (tail === '/summary' || tail === '/summary/')) {
         const body = await readJson(req);
@@ -911,5 +1072,7 @@ export function createJunimoHost(ctx, config) {
     push,
     /* 给测试用：直接看/改开关 */
     emoteToolOn: () => emoteToolOn,
+    /* 给测试用：当前监视到的会话状态 */
+    status: feedSnapshot,
   };
 }

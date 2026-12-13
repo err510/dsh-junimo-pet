@@ -117,6 +117,10 @@ globalThis.fetch = (url, init) => {
         }),
     });
   }
+  /* 会话状态是每 900ms 一次的轮询，属于背景噪音，别混进 /organize 的调用记录 */
+  if (target.indexOf('/status') >= 0) {
+    return Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true, at: Date.now(), sessions: [] }) });
+  }
   calls.push({ url: target, body: init && init.body ? JSON.parse(init.body) : null });
   return Promise.resolve({ ok: true, json: () => Promise.resolve(reply) });
 };
@@ -3089,6 +3093,56 @@ await flush();
   const back = cardAt();
   check(back.left === 0 && back.top === 648, '37 重启后卡片回到左下角', JSON.stringify([back.left, back.top]));
   T.put({ prefs: Object.assign({}, win.__junimoTestHooks.peek().prefs, { talk: false }) });
+}
+
+/* 38 会话状态改从宿主 /status 取：running → idle 要叫一声，并去要摘要
+   0.3 起浏览器没有 ctx.sessions.status 了，这条链是插件的命门 */
+{
+  const T = win.__junimoTestHooks;
+  const realFetch = globalThis.fetch;
+  let phase = 'running';
+  let summaryHits = 0;
+  let statusHits = 0;
+  globalThis.fetch = (url, init) => {
+    const target = String(url);
+    if (target.indexOf('/status') >= 0) {
+      statusHits += 1;
+      return Promise.resolve({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            ok: true,
+            at: Date.now(),
+            sessions: [{ id: 'sess-h', title: '宿主会话', running: phase === 'running', pending: null, at: Date.now() }],
+          }),
+      });
+    }
+    if (target.indexOf('/summary') >= 0) {
+      summaryHits += 1;
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true, line: '宿主摘要', points: [], title: '宿主会话' }) });
+    }
+    return realFetch(url, init);
+  };
+  T.put({
+    prefs: Object.assign({}, T.peek().prefs, { talk: true }),
+    seatId: 'sess-h',
+    recaps: {},
+    dialog: null,
+    pinnedUntil: Date.now() + 60_000,
+    dismissedAt: 0,
+    closedAt: 0,
+    recapError: null,
+    traceAskAt: 0,
+  });
+  await flush(2000);
+  phase = 'idle';
+  await flush(3600);
+  if (process.env.DBG38) console.log('DBG38 status', statusHits, 'summary', summaryHits, 'dialog', JSON.stringify(T.peek().dialog), 'pinned', T.peek().pinnedUntil > Date.now());
+  check(summaryHits >= 1, '38 宿主状态 running→idle 会去要摘要', String(summaryHits) + ' status=' + statusHits);
+  const bag = T.peek().recaps['sess-h'];
+  check(Boolean(bag && bag.list && bag.list.length), '38 摘要落到那个会话上', JSON.stringify(bag));
+  check(bag && bag.list[0].line === '宿主摘要', '38 存的是这次返回的摘要', bag && bag.list[0] && bag.list[0].line);
+  globalThis.fetch = realFetch;
 }
 
 const failed = results.filter((r) => !r.ok);
