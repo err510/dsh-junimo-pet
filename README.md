@@ -4,6 +4,7 @@ DSH 界面的角落宠物插件。形象是星露谷的祝尼魔，主要用途�
 
 - 所有素材内嵌在 `client.js`，无外部文件、无 CDN 依赖
 - 声音、动画、气泡全部本地运行
+- 兼容 **DSH 0.2.x / 0.3.x**：会话状态由宿主监视（0.3 起浏览器侧不再提供），浏览器只负责显示
 
 **默认值**：声音开 · 心情气泡开 · 主动对话关 · 绿色 · **静止开**（不蹦跳，不漫游）· AI 播报关 · 摘要保留关 · 大小96px
 
@@ -28,6 +29,8 @@ DSH 界面的角落宠物插件。形象是星露谷的祝尼魔，主要用途�
 | 会话处于 running，但**转录连续 4 分钟没有新内容** | "?"气泡 + 四声啾 + 卡片「会话名 / 会话好像卡住了」 |
 
 **"卡住"的判定**：不是看运行时长，而是看转录是否还在增长。数据由宿主读取会话事件流得出（`POST /api/junimo-pet/activity`），有输出就不算卡住；读不到数据时不报警，避免误报。
+
+**会话状态从哪来**：谁在跑、谁在等审批 / 等回答，全部由宿主监听 DSH 事件得出，浏览器每 0.9 秒拉一次 `GET /api/junimo-pet/status`。所以 0.3 起浏览器侧没有会话状态接口也照常工作；0.2.x 上旧接口还在，两边合并着用。
 
 **提醒的撤回**：会话一旦有进展（回复落地、审批被处理、转录继续增长），提醒卡片自动消失，并恢复成提醒出现之前的那张卡片（通常是上一轮的摘要）。
 
@@ -355,6 +358,7 @@ AI 播报会把最近几轮对话发给**你选的模型**，所以发送前做�
 | --- | --- |
 | `01:30 请求已发出，已等 12 秒…` | 请求在路上，秒数每秒刷新 |
 | `01:30 上次失败 · timeout · Request timed out.` | 调用失败，原因是模型侧返回的原文 |
+| `01:30 上次失败 · error · 模型的输出额度被思考过程用完了（max-tokens），没有正文` | 模型把额度全花在思考上、没留下正文。摘要刻意只给 220 token（短才好看），所以这种情况换一个不用长时间思考的模型 |
 
 正常出结果时不显示这一行。
 
@@ -438,8 +442,10 @@ junimo-pet/
 ├── docs/               # 截图：card-recap.webp（提醒卡片）、card-current.webp（摘要卡片）、note-panel.webp（便签面板）
 ├── test/
 │   ├── nudge-timeline.mjs   # 提醒时序测试（假时钟）
+│   ├── feed-status.mjs      # 会话状态监视测试（宿主侧，不连 DSH）
 │   ├── excerpt-budget.mjs   # 摘录预算与脱敏测试
 │   ├── organize.mjs         # 便签整理接口测试（假模型）
+│   ├── emote-tool.mjs       # 主动对话开关测试（宿主侧）
 │   └── note-ui.mjs          # 界面渲染测试（需要 jsdom，缺了就跳过）
 ├── LICENSE
 └── README.md
@@ -453,22 +459,24 @@ junimo-pet/
 | --- | --- | --- |
 | `POST` | `/api/junimo-pet/summary` | 入参 `{sessionId, title, provider, model}`，返回 `{ok, line, points}` |
 | `POST` | `/api/junimo-pet/organize` | 入参 `{text, provider, model, now}`，返回 `{ok, todos: [{text, due}], notes}` |
+| `GET` | `/api/junimo-pet/status` | 会话快照 `[{id, title, running, pending, at}]`，浏览器每 0.9 秒拉一次 |
 | `POST` | `/api/junimo-pet/activity` | 入参 `{sessions: [id]}`，返回每个会话的静默毫秒数 |
 | `GET` | `/api/junimo-pet/commands?since=N` | 取 `junimo_emote` 命令队列 |
 | `GET` | `/api/junimo-pet/models` | provider / 模型目录 |
 | `GET` | `/api/junimo-pet/health` | `{ok, llm}` |
 | `GET` | `/api/junimo-pet/diag` | 诊断信息 |
 
-读会话：`ctx.get('sessionQuery').readSurface(sessionId)`；调模型：`ctx.get('llm').stream(...)`；HTTP：`ctx.webServer.register`；工具：`ctx.get('tools').register`。
+读会话：`ctx.get('sessionQuery').readSurface(sessionId)`；调模型：`ctx.get('llm').stream(...)`；会话状态：`ctx.on('agent/status')` + `ctx.on('approval/request')` + `ctx.get('agents').list()`；HTTP：`ctx.webServer.register`；工具：`ctx.get('tools').register`。
 
 ---
 
 ## 测试
 
 ```bash
-node test/note-ui.mjs           # 502 项断言：便签（拖动/缩放/折叠/排序/合并/复制/编辑/添加）、卡片（翻页/复制/停重试/摆放/拖拽/跟随）、
+node test/note-ui.mjs           # 505 项断言：便签（拖动/缩放/折叠/排序/合并/复制/编辑/添加）、卡片（翻页/复制/停重试/摆放/拖拽/跟随）、
                                 #   动画帧与漫游、归位落点、右键菜单、主动对话开关（需 jsdom）
 node test/nudge-timeline.mjs    # 33 项断言：提醒时机、气泡、卡片、回复完成卡片
+node test/feed-status.mjs       # 24 项断言：会话状态转发、审批/提问生命周期、老版本形态
 node test/organize.mjs          # 36 项断言：整理接口、JSON 容错、本地时间、日期滑移、全天判定（假模型，不联网）
 node test/emote-tool.mjs        # 11 项断言：主动对话开关——默认不注册工具、开关即注册/注销、重启后保持
 node test/excerpt-budget.mjs    # 21 项断言：摘录预算、动作台账、脱敏
@@ -482,7 +490,7 @@ node test/excerpt-budget.mjs    # 21 项断言：摘录预算、动作台账、�
 
 功能清单、测试分层、变异验证和真机手测清单见 [docs/TEST-PLAN.md](docs/TEST-PLAN.md)。
 
-> 这一版（2.6.0）跑过一遍：`note-ui` 502 项、`nudge-timeline` 33 项、`organize` 36 项、`emote-tool` 11 项、`excerpt-budget` 21 项，全部通过。
+> 这一版（2.6.2）跑过一遍：`note-ui` 505 项、`nudge-timeline` 33 项、`feed-status` 24 项、`organize` 36 项、`emote-tool` 11 项、`excerpt-budget` 21 项，全部通过。
 
 ---
 

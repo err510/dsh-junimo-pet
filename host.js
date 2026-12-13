@@ -842,8 +842,9 @@ export function createJunimoHost(ctx, config) {
       model: route && route.model,
       system: SYSTEM_PROMPT,
       prompt,
-      /* 推理模型会先花额度思考：220 不够，正文会被挤成空字符串 */
-      maxTokens: 800,
+      /* 摘要就是要短：220 够写一句结论加三条要点，别为了推理模型加额度，
+         那样只会让摘要变啰嗦；没吐正文时把原因报给用户 */
+      maxTokens: 220,
       /* 本地小模型（llama.cpp 之类）首 token 可能要几十秒，30 秒不够 */
       timeoutMs: 120_000,
     });
