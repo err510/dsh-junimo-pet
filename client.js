@@ -951,9 +951,32 @@ window.__ModuleLoader__.load({
       return sets[at] || sets[0];
     }
 
+    /* 一帧 100 多个像素格，按颜色并成几条 path：换帧时 React 要 diff 的
+       节点从上百个降到个位数（画出来和逐格 rect 一模一样，缓存住复用） */
+    const PATH_CACHE = new Map();
+    function pixelsToPaths(pixels, resolve, cell, cacheKey) {
+      const hit = PATH_CACHE.get(cacheKey);
+      if (hit) return hit;
+      const byFill = new Map();
+      for (let i = 0; i < pixels.length; i += 1) {
+        const p = pixels[i];
+        const fill = resolve(p);
+        byFill.set(fill, (byFill.get(fill) || '') + 'M' + p.x + ' ' + p.y + 'h' + cell + 'v' + cell + 'h-' + cell + 'z');
+      }
+      const out = [];
+      byFill.forEach((d, fill) => out.push({ fill, d }));
+      PATH_CACHE.set(cacheKey, out);
+      return out;
+    }
+
     function PetSprite({ name, frame, mirror, size, color }) {
       const palette = paletteFor(color);
-      const pixels = spritePixels(name, frame);
+      const paths = pixelsToPaths(
+        spritePixels(name, frame),
+        (p) => palette[p.c] || STAR_COLORS[p.c] || palette.L,
+        1.02,
+        'pet|' + name + '|' + (frame | 0) + '|' + color,
+      );
       return h(
         'svg',
         {
@@ -969,16 +992,7 @@ window.__ModuleLoader__.load({
             transform: mirror ? 'scaleX(-1)' : undefined,
           },
         },
-        pixels.map((p, i) =>
-          h('rect', {
-            key: i,
-            width: 1.02,
-            height: 1.02,
-            x: p.x,
-            y: p.y,
-            fill: palette[p.c] || STAR_COLORS[p.c] || palette.L,
-          }),
-        ),
+        paths.map((p) => h('path', { key: p.fill, d: p.d, fill: p.fill })),
       );
     }
 
@@ -991,6 +1005,7 @@ window.__ModuleLoader__.load({
       const box = Math.max(32, Math.round((size * 0.62) / 16) * 16);
       /* 图集里星星是 16 宽 19 高：顶上三行是尖角，之前按 16 高裁掉了 */
       const tall = Math.round((box * 19) / 16);
+      const paths = pixelsToPaths(pixels, (p) => STAR_COLORS[p.c] || '#ffe100', 1, 'star|' + (frame | 0));
       return h(
         'svg',
         {
@@ -1002,16 +1017,7 @@ window.__ModuleLoader__.load({
           focusable: 'false',
           style: { display: 'block', shapeRendering: 'crispEdges' },
         },
-        pixels.map((p, i) =>
-          h('rect', {
-            key: i,
-            width: 1,
-            height: 1,
-            x: p.x,
-            y: p.y,
-            fill: STAR_COLORS[p.c] || '#ffe100',
-          }),
-        ),
+        paths.map((p) => h('path', { key: p.fill, d: p.d, fill: p.fill })),
       );
     }
 
@@ -1299,9 +1305,70 @@ window.__ModuleLoader__.load({
           'aria-hidden': 'true',
           focusable: 'false',
         },
-        rects.map((r, i) =>
-          h('rect', { key: i, x: r.x, y: r.y, width: 1.04, height: 1.04, fill: r.fill }),
+        pixelsToPaths(rects, (r) => r.fill, 1.04, 'emote|' + emote).map((p) =>
+          h('path', { key: p.fill, d: p.d, fill: p.fill }),
         ),
+      );
+    }
+
+    /* 帧推进单独一个组件：95ms 一次的 setState 只重渲染这一小块，
+       不再把整张卡片/便签/菜单跟着重渲染 */
+    function AnimatedPet({ sprite, still, size, color, store }) {
+      const [frame, setFrame] = React.useState(0);
+      const [starFrame, setStarFrame] = React.useState(0);
+
+      React.useEffect(() => {
+        /* 静止 = 站定：正面、没有手脚的那一帧。切到静止时不管之前在播什么，
+           一律回到这一帧，不然会停在转身/侧身动作上 */
+        if (still) {
+          if (sprite.name !== 'still' || sprite.mirror) {
+            store.set({ sprite: { name: 'still', mirror: false, seq: sprite.seq } });
+            return undefined;
+          }
+          setFrame(0);
+          return undefined;
+        }
+        const spec = ANIM_SETS[sprite.name] || ANIM_SETS.hop;
+        let i = 0;
+        let left = spec.loops || 1;
+        setFrame(0);
+        const id = window.setInterval(() => {
+          i += 1;
+          if (i >= spec.frames.length) {
+            if (ONE_SHOT[sprite.name]) {
+              left -= 1;
+              if (left > 0) {
+                i = 0;
+                setFrame(0);
+                return;
+              }
+              store.set({ sprite: { name: 'hop', mirror: false, seq: sprite.seq } });
+              return;
+            }
+            i = 0;
+          }
+          setFrame(i);
+        }, spec.ms);
+        return () => window.clearInterval(id);
+      }, [sprite.name, sprite.seq, still]);
+
+      /* 欢呼时头顶的星星单独走一套 70ms 的帧 */
+      React.useEffect(() => {
+        if (sprite.name !== 'cheer') return undefined;
+        let i = 0;
+        setStarFrame(0);
+        const id = window.setInterval(() => {
+          i = (i + 1) % ANIM_SETS.star.frames.length;
+          setStarFrame(i);
+        }, STAR_MS);
+        return () => window.clearInterval(id);
+      }, [sprite.name, sprite.seq]);
+
+      return h(
+        'span',
+        { className: 'jp-body', 'data-jp-frame': String(frame) },
+        sprite.name === 'cheer' ? h(StarRing, { frame: starFrame, size }) : null,
+        h(PetSprite, { name: sprite.name, frame, mirror: sprite.mirror, size, color }),
       );
     }
 
@@ -3069,8 +3136,6 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
         /* ---- 动作层：按 95ms 一帧推进当前动作集 ---- */
         const sprite = state.sprite || { name: 'hop', mirror: false, seq: 0 };
         const [hover, setHover] = React.useState(false);
-        const [frame, setFrame] = React.useState(0);
-        const [starFrame, setStarFrame] = React.useState(0);
         /* 漫游时卡片冻住用的锚点、用户手动摆过的卡片位置、正在拖宠物、正在归位 */
         const roamAnchor = React.useRef(null);
         const [cardPos, setCardPos] = React.useState(null);
@@ -3096,55 +3161,9 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           yieldTimer.current = window.setTimeout(() => setYielding(false), 240);
         };
 
-        React.useEffect(() => {
-          /* 静止 = 站定：正面、没有手脚的那一帧。切到静止时不管之前在播什么，
-             一律回到这一帧，不然会停在转身/侧身动作上 */
-          if (prefs.still) {
-            if (sprite.name !== 'still' || sprite.mirror) {
-              store.set({ sprite: { name: 'still', mirror: false, seq: sprite.seq } });
-              return undefined;
-            }
-            setFrame(0);
-            return undefined;
-          }
-          const spec = ANIM_SETS[sprite.name] || ANIM_SETS.hop;
-          let i = 0;
-          let left = spec.loops || 1;
-          setFrame(0);
-          const id = window.setInterval(() => {
-            i += 1;
-            if (i >= spec.frames.length) {
-              if (ONE_SHOT[sprite.name]) {
-                left -= 1;
-                if (left > 0) {
-                  i = 0;
-                  setFrame(0);
-                  return;
-                }
-                store.set({ sprite: { name: 'hop', mirror: false, seq: sprite.seq } });
-                return;
-              }
-              i = 0;
-            }
-            setFrame(i);
-          }, spec.ms);
-          return () => window.clearInterval(id);
-        }, [sprite.name, sprite.seq, prefs.still]);
-
-        /* 欢呼时头顶的星星单独走一套 70ms 的帧 */
-        React.useEffect(() => {
-          if (sprite.name !== 'cheer') return undefined;
-          let i = 0;
-          setStarFrame(0);
-          const id = window.setInterval(() => {
-            i = (i + 1) % ANIM_SETS.star.frames.length;
-            setStarFrame(i);
-          }, STAR_MS);
-          return () => window.clearInterval(id);
-        }, [sprite.name, sprite.seq]);
-
         /* ---- 漫游：全屏范围，一段方向走 3–9 步，永不越界 ---- */
         const roamRef = React.useRef({ dir: 'down', remain: 0 });
+        const roamSavedAt = React.useRef(0);
         /* 漫游途中的「站住做个动作」：朝上不做（背对观众），40 秒内最多一次 */
         const roamIdleAt = React.useRef(0);
         /* 做动作的这段时间原地不动：动作占几拍就停几拍，做完接着走 */
@@ -3245,7 +3264,11 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
             /* 漫游真的把宠物走动了，就不再记「被挤开前的位置」 */
             homePet.current = null;
             store.set(patch);
-            savePrefs(set);
+            /* 位置每 760ms 就变一次，没必要每步都写盘：两秒存一次就够 */
+            if (Date.now() - roamSavedAt.current > 2000) {
+              roamSavedAt.current = Date.now();
+              savePrefs(set);
+            }
           };
           const id = window.setInterval(tick, STEP_MS);
           return () => window.clearInterval(id);
@@ -4429,7 +4452,6 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
             style,
             ref: rootRef,
             'data-junimo-pet': 'root',
-            'data-jp-frame': String(frame),
             'data-jp-sprite': sprite.name,
             /* 只有指针真的落在宠物或摘要卡片上才算“悬停”；
                便签、菜单、气泡这些同属 root 的浮层不能算 */
@@ -4915,18 +4937,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
               onContextMenu,
               onKeyDown,
             },
-            h(
-              'span',
-              { className: 'jp-body' },
-              sprite.name === 'cheer' ? h(StarRing, { frame: starFrame, size }) : null,
-              h(PetSprite, {
-                name: sprite.name,
-                frame,
-                mirror: sprite.mirror,
-                size,
-                color: prefs.color,
-              }),
-            ),
+            h(AnimatedPet, { sprite, still: prefs.still, size, color: prefs.color, store }),
           ),
         );
       }

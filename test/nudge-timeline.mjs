@@ -48,6 +48,8 @@ async function advance(ms) {
 }
 
 async function boot(prefs) {
+  /* 每个场景都是一个新的应用实例：上一场的假定时器不该跑进这一场 */
+  timers.length = 0;
   const notes = [];
   const plays = [];
   const styleNodes = [];
@@ -163,19 +165,26 @@ async function boot(prefs) {
   await new Promise((r) => setImmediate(r));
   await new Promise((r) => setImmediate(r));
   await new Promise((r) => setImmediate(r));
-  const walk = (n, out = []) => {
+  const walk = (n, out = [], top = true) => {
+    /* 每次「渲染」先把上一轮 effect 的清理跑掉，不然假时钟里的定时器会越堆越多 */
+    if (top && pendingEffects.length) {
+      for (const off of pendingEffects.splice(0)) {
+        try { off(); } catch (e) { /* ignore */ }
+      }
+    }
     if (!n) return out;
-    if (Array.isArray(n)) { n.forEach((x) => walk(x, out)); return out; }
+    if (Array.isArray(n)) { n.forEach((x) => walk(x, out, false)); return out; }
     if (typeof n !== 'object') return out;
-    if (typeof n.type === 'function') { walk(n.type(n.props), out); return out; }
-    out.push(n); if (n.kids) walk(n.kids, out); return out;
+    if (typeof n.type === 'function') { walk(n.type(n.props), out, false); return out; }
+    out.push(n); if (n.kids) walk(n.kids, out, false); return out;
   };
   const emote = () => {
     const nodes = walk(registered[0].Component());
     const svg = nodes.find((n) => n.props && n.props.className === 'jp-bubble-svg');
     if (!svg) return null;
-    const rects = nodes.filter((n) => n.type === 'rect' && n.props && n.props.width === 1.04);
-    return rects.length ? rects.map((r) => r.props.fill).join(',') : null;
+    /* 气泡现在按颜色合成 path 画 */
+    const paths = nodes.filter((n) => n.type === 'path' && n.props && n.props.fill && String(n.props.d || '').indexOf('h1.04') >= 0);
+    return paths.length ? paths.map((r) => r.props.fill).join(',') : null;
   };
   const snapState = () => (sandbox.__junimoTestHooks ? sandbox.__junimoTestHooks.peek() : (liveStore ? liveStore.getSnapshot() : null));
   const card = () => {

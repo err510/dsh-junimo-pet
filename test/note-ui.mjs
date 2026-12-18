@@ -1985,7 +1985,7 @@ await flush();
   /* 精灵用整张图集里的帧：body 包着一层 svg */
   const body = document.querySelector('.jp-body');
   check(Boolean(body), '31 宠物外面有 .jp-body 容器');
-  check(Boolean(body && body.querySelector('svg rect')), '31 精灵是用矩形画出来的');
+  check(Boolean(body && body.querySelector('svg path')), '31 精灵是用路径画出来的');
 
   /* 欢呼时头顶出现旋转星星，播完自动回到待机跳（静止时会被压成站定帧） */
   setPrefs({ still: false });
@@ -2035,7 +2035,8 @@ await flush();
       JSON.stringify({ now: [st.x, st.y], home: [before.x, before.y] }),
     );
     const rootEl = document.querySelector('.jp-root');
-    check(rootEl.getAttribute('data-jp-frame') === '0', '31 静止时是站定帧（still 的第 0 帧）', rootEl.getAttribute('data-jp-frame'));
+    const bodyEl = document.querySelector('.jp-body');
+    check(bodyEl.getAttribute('data-jp-frame') === '0', '31 静止时是站定帧（still 的第 0 帧）', bodyEl.getAttribute('data-jp-frame'));
     check(rootEl.getAttribute('data-jp-sprite') === 'still', '31 静止时是正面站定', rootEl.getAttribute('data-jp-sprite'));
     setPrefs({ still: false, roam: false, x: 300, y: 300 });
     await flush(80);
@@ -2477,6 +2478,8 @@ await flush();
     el3.dispatchEvent(new win.MouseEvent('pointerdown', { bubbles: true, clientX: 0, clientY: 0 }));
     el3.dispatchEvent(new win.MouseEvent('pointermove', { bubbles: true, clientX: 0, clientY: my3 }));
     el3.dispatchEvent(new win.MouseEvent('pointerup', { bubbles: true, clientX: 0, clientY: my3 }));
+    /* 真实浏览器在 pointerup 后会补一个 click，被 dragGuard 吞掉（防拖完就折叠） */
+    el3.dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
     await flush(120);
     const lowCard = cardRectNow();
     /* 宠物正好蹲在卡片上方 */
