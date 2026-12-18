@@ -288,7 +288,7 @@ DSH 界面的角落宠物插件。形象是星露谷的祝尼魔，主要用途�
 
 ## 视觉
 
-- **像素画**：取自游戏 `Junimo.xnb` 的 8 帧跳跃循环，16×16 一帧，运行时展开为 SVG `rect`（`shape-rendering: crispEdges`）
+- **像素画**：取自游戏 `Junimo.xnb` 的 8 帧跳跃循环，16×16 一帧，运行时展开为 SVG `<path>`（同色像素合并成一条路径，`shape-rendering: crispEdges`）；脚下的投影也是矢量画的，不用 CSS 滤镜
 - **表情气泡**：取自游戏 12 张表情贴图，14×14 格，无尾巴
 - **字体**：内嵌 Zpix（最像素），子集化后约 216 KB，base64 内嵌
 - **动作**：直接取自游戏 `Junimo.xnb` 的帧，16×16 一帧、95ms 一帧（星星 70ms）
@@ -490,7 +490,7 @@ node test/excerpt-budget.mjs    # 21 项断言：摘录预算、动作台账、�
 
 功能清单、测试分层、变异验证和真机手测清单见 [docs/TEST-PLAN.md](docs/TEST-PLAN.md)。
 
-> 这一版（2.6.2）跑过一遍：`note-ui` 505 项、`nudge-timeline` 33 项、`feed-status` 24 项、`organize` 36 项、`emote-tool` 11 项、`excerpt-budget` 21 项，全部通过。
+> 这一版（2.6.3）跑过一遍：`note-ui` 505 项、`nudge-timeline` 33 项、`feed-status` 24 项、`organize` 36 项、`emote-tool` 11 项、`excerpt-budget` 21 项，全部通过。
 
 ---
 
