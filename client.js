@@ -992,6 +992,17 @@ window.__ModuleLoader__.load({
             transform: mirror ? 'scaleX(-1)' : undefined,
           },
         },
+        /* 投影画成矢量（原来用 CSS drop-shadow 滤镜，漫游过渡时每帧都要重算） */
+        h(
+          'g',
+          {
+            'aria-hidden': 'true',
+            fill: '#18220e',
+            'fill-opacity': '0.22',
+            transform: 'translate(0 ' + ((4 * 19) / size).toFixed(3) + ')',
+          },
+          paths.map((p) => h('path', { key: 'sh' + p.fill, d: p.d })),
+        ),
         paths.map((p) => h('path', { key: p.fill, d: p.d, fill: p.fill })),
       );
     }
@@ -2244,10 +2255,10 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
 .jp-body{position:relative;display:block;line-height:0}
 .jp-star{position:absolute;left:50%;bottom:calc(100% - 7px);transform:translateX(-50%);pointer-events:none;overflow:visible;filter:drop-shadow(1px 1px 0 rgba(24,34,14,.22));animation:jp-star-in .18s steps(2,end)}
 @keyframes jp-star-in{0%{opacity:0;transform:translateX(-50%) scale(.6)}100%{opacity:1;transform:translateX(-50%) scale(1)}}
-.jp-pet{position:relative;display:block;padding:0;margin:0;border:0;background:none;line-height:0;cursor:grab;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-app-region:no-drag;filter:drop-shadow(0 4px 0 rgba(24,34,14,.22));overflow:visible}
+.jp-pet{position:relative;display:block;padding:0;margin:0;border:0;background:none;line-height:0;cursor:grab;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-app-region:no-drag;overflow:visible}
 .jp-pet:active{cursor:grabbing}
 .jp-pet:focus-visible{outline:2px solid #7ac74f;outline-offset:4px}
-.jp-svg{display:block;shape-rendering:crispEdges;image-rendering:pixelated}
+.jp-svg{display:block;shape-rendering:crispEdges;image-rendering:pixelated;overflow:visible}
 .jp-anim{display:block;transform-origin:50% 100%}
 .jp-anim{transform-origin:50% 100%}
 .jp-pose-error .jp-anim{animation:jp-shake .5s steps(1,end) 3}
