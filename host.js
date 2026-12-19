@@ -677,23 +677,58 @@ export function createJunimoHost(ctx, config) {
     set.delete(child);
     if (!set.size) activeSubagents.delete(parent);
   };
-  const hasTrackedSubagent = (sessionId) => {
-    const tracked = activeSubagents.get(String(sessionId));
-    return Boolean(tracked && tracked.size);
-  };
+  const trackedChildren = (sessionId) => Array.from(activeSubagents.get(String(sessionId)) || []);
   /* 事件可能在插件装上之前就发过了：问了子代理服务才知道。
-     这事要多读一次存储，所以只在会话已经安静到快被判卡住时才问。 */
-  const hasRunningSubagentInService = async (sessionId) => {
+     返回直接子代理里还在跑的那些 id；这事要多读一次存储，只在会话安静到快被判卡住时才问。 */
+  const runningChildrenInService = async (sessionId) => {
     try {
       const subagents = ctx.get('subagents');
       if (subagents && typeof subagents.listDescendants === 'function') {
         const list = await subagents.listDescendants(sessionId);
-        if (Array.isArray(list) && list.some((entry) => entry && entry.activity === 'running')) return true;
+        if (Array.isArray(list)) {
+          return list
+            .filter(
+              (entry) =>
+                entry &&
+                entry.kind === 'child' &&
+                entry.activity === 'running' &&
+                String(entry.parentId) === String(sessionId),
+            )
+            .map((entry) => String(entry.id));
+        }
       }
     } catch (error) {
       /* 问不到就只信事件台账 */
     }
-    return false;
+    return [];
+  };
+  /* 会话树的「静默时长」：
+     - 自己还在动（静默 < stallMs）→ 0，不算卡住；
+     - 自己在等子代理 → 沿子代理树往下看，只要还有一个叶子在动，整棵树就不算卡住；
+     - 所有活跃叶子都静默 >= stallMs → 返回最久的那个静默时长（父会话报出来，浏览器就会弹「卡住」）；
+     - 量不到的节点按「不证明它卡住」处理，绝不凭缺失的数据报警。 */
+  const stallAgeOfTree = async (sessionId, ownAge, stallMs, visited) => {
+    const key = String(sessionId);
+    if (visited.has(key)) return 0;
+    visited.add(key);
+    if (typeof ownAge === 'number' && isFinite(ownAge) && ownAge < stallMs) return 0;
+    let children = trackedChildren(key);
+    if (!children.length) children = await runningChildrenInService(key);
+    if (!children.length) {
+      if (typeof ownAge === 'number' && isFinite(ownAge)) return ownAge;
+      return null;
+    }
+    let worst = 0;
+    for (const child of children) {
+      if (visited.has(child)) continue;
+      const childAge = await quietFor(ctx, child);
+      const result = await stallAgeOfTree(child, childAge, stallMs, visited);
+      if (result === 0 || result === null) return 0; /* 有叶子在动（或量不到）→ 不报卡住 */
+      if (result > worst) worst = result;
+    }
+    if (worst > 0) return worst;
+    if (typeof ownAge === 'number' && isFinite(ownAge)) return ownAge;
+    return null;
   };
 
   const feedRows = new Map();
@@ -997,18 +1032,9 @@ export function createJunimoHost(ctx, config) {
         await Promise.all(
           ids.map(async (id) => {
             const key = String(id);
-            if (hasTrackedSubagent(key)) {
-              /* 子代理还在干活：父会话静默是正常的，报 0 让浏览器别弹「卡住」 */
-              sessions[key] = 0;
-              return;
-            }
             const age = await quietFor(ctx, key);
-            if (typeof age !== 'number' || !isFinite(age)) return;
-            if (age >= stallMs && (await hasRunningSubagentInService(key))) {
-              sessions[key] = 0;
-              return;
-            }
-            sessions[key] = Math.max(0, Math.round(age));
+            const result = await stallAgeOfTree(key, age, stallMs, new Set());
+            if (typeof result === 'number' && isFinite(result)) sessions[key] = Math.max(0, Math.round(result));
           }),
         );
         return sendJson(res, 200, { ok: true, sessions });

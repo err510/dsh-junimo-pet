@@ -221,12 +221,15 @@ const postActivity = async (host, ids) => {
   check(Boolean(row && row.pending && row.pending.reason === '选哪个？'), '没有 next 也记下了在等我回答', JSON.stringify(row));
 }
 
-/* 10. 卡住检测：主会话在等子代理时，自己一直没有新消息，不能算卡住 */
+/* 10. 卡住检测：主会话在等子代理时，自己一直没有新消息，不能算卡住；
+       但要顺着子代理树往下看，叶子子代理真的静默了才报卡住 */
 {
   const handlers = new Map();
   const old = Date.now() - 5 * 60 * 1000;
+  const fresh = () => Date.now() - 10 * 1000;
+  const stamps = {};
   const query = {
-    readSurface: async () => ({ events: [{ at: old, type: 'turn/start' }] }),
+    readSurface: async (id) => ({ events: [{ at: stamps[id] || old, type: 'turn/start' }] }),
   };
   const ctx = {
     effect: (fn) => fn(),
@@ -250,26 +253,56 @@ const postActivity = async (host, ids) => {
   const quiet = await activity(['session-p']);
   check(typeof quiet['session-p'] === 'number' && quiet['session-p'] >= 240000, '没有子代理时静默 5 分钟照常报卡住', JSON.stringify(quiet));
 
+  stamps['child-1'] = fresh();
   emit('subagent/start', { runId: 'r1', provider: 'main', parentSessionId: 'session-p', id: 'child-1', local: true });
   const busy = await activity(['session-p']);
-  check(busy['session-p'] === 0, '子代理在跑时父会话报 0，不算卡住', JSON.stringify(busy));
+  check(busy['session-p'] === 0, '子代理在跑且自己有动静时父会话报 0，不算卡住', JSON.stringify(busy));
+
+  /* 子代理自己静默 5 分钟了：它才是真正卡住的那个，父会话不能报 0 */
+  stamps['child-1'] = old;
+  const childStuck = await activity(['session-p']);
+  check(typeof childStuck['session-p'] === 'number' && childStuck['session-p'] >= 240000, '子代理自己静默 5 分钟时父会话要报卡住', JSON.stringify(childStuck));
+
+  /* 子代理又动了 */
+  stamps['child-1'] = fresh();
+  check((await activity(['session-p']))['session-p'] === 0, '子代理恢复活动后不再报卡住', JSON.stringify(await activity(['session-p'])));
+
+  /* 孙子代理在动、儿子代理自己静默：整棵树还活着 */
+  stamps['child-1'] = old;
+  stamps['child-2'] = fresh();
+  emit('subagent/start', { runId: 'r2', provider: 'main', parentSessionId: 'child-1', id: 'child-2', local: true });
+  const nestedAlive = await activity(['session-p']);
+  check(nestedAlive['session-p'] === 0, '孙子代理在动时整棵树不算卡住', JSON.stringify(nestedAlive));
+
+  /* 孙子代理也静默了：整棵活跃子树都没动静 → 报卡住 */
+  stamps['child-2'] = old;
+  const nestedStuck = await activity(['session-p']);
+  check(typeof nestedStuck['session-p'] === 'number' && nestedStuck['session-p'] >= 240000, '孙子代理也静默时整棵树报卡住', JSON.stringify(nestedStuck));
 
   /* 子代理的兄弟会话（另一个父会话）不受影响 */
-  emit('subagent/start', { runId: 'r2', provider: 'main', parentSessionId: 'session-other', id: 'child-2', local: true });
+  emit('subagent/start', { runId: 'r3', provider: 'main', parentSessionId: 'session-other', id: 'child-3', local: true });
   const mixed = await activity(['session-p', 'session-q']);
   check(typeof mixed['session-q'] === 'number' && mixed['session-q'] >= 240000, '别的会话没有子代理仍照常报卡住', JSON.stringify(mixed));
 
+  /* 子代理结束：回到只看自己 */
   emit('subagent/end', { runId: 'r1', provider: 'main', parentSessionId: 'session-p', id: 'child-1', local: true, stopReason: 'completed' });
   const after = await activity(['session-p']);
-  check(typeof after['session-p'] === 'number' && after['session-p'] >= 240000, '子代理结束后恢复静默计时', JSON.stringify(after));
+  check(typeof after['session-p'] === 'number' && after['session-p'] >= 240000, '子代理结束后按父会话自己的静默计时', JSON.stringify(after));
 }
 
-/* 11. 事件错过（插件启动前就开跑的子代理）：问子代理服务兜底 */
+/* 11. 事件错过（插件启动前就开跑的子代理）：问子代理服务兜底，同样沿树判断 */
 {
   const old = Date.now() - 5 * 60 * 1000;
-  const query = { readSurface: async () => ({ events: [{ at: old, type: 'turn/start' }] }) };
+  const stamps = {};
+  const query = { readSurface: async (id) => ({ events: [{ at: stamps[id] || old, type: 'turn/start' }] }) };
   let running = true;
-  const subagents = { listDescendants: async () => [{ id: 'child-9', parentId: 'session-s', depth: 1, kind: 'child', activity: running ? 'running' : 'inactive', hasChildren: false, mode: 'one-shot' }] };
+  const child = { id: 'child-9', parentId: 'session-s', depth: 1, kind: 'child', hasChildren: false, mode: 'one-shot' };
+  const subagents = {
+    listDescendants: async (root) => {
+      if (String(root) !== 'session-s') return [];
+      return [{ ...child, activity: running ? 'running' : 'inactive' }];
+    },
+  };
   const ctx = {
     effect: (fn) => fn(),
     on: () => () => {},
@@ -282,11 +315,18 @@ const postActivity = async (host, ids) => {
   };
   const host = createJunimoHost(ctx, {});
   const activity = (ids) => postActivity(host, ids);
+
+  stamps['child-9'] = Date.now() - 10 * 1000;
   const busy = await activity(['session-s']);
-  check(busy['session-s'] === 0, 'listDescendants 查到 running 子代理也算不卡住', JSON.stringify(busy));
+  check(busy['session-s'] === 0, 'listDescendants 查到在动的新子代理不算卡住', JSON.stringify(busy));
+
+  stamps['child-9'] = old;
+  const stuck = await activity(['session-s']);
+  check(typeof stuck['session-s'] === 'number' && stuck['session-s'] >= 240000, 'listDescendants 里的子代理自己也静默时报卡住', JSON.stringify(stuck));
+
   running = false;
   const done = await activity(['session-s']);
-  check(typeof done['session-s'] === 'number' && done['session-s'] >= 240000, '子代理不再 running 后恢复报卡住', JSON.stringify(done));
+  check(typeof done['session-s'] === 'number' && done['session-s'] >= 240000, '子代理不再 running 后按父会话自己的静默计时', JSON.stringify(done));
 }
 
 const failed = results.filter((r) => !r.ok);
