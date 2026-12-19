@@ -26,9 +26,11 @@ DSH 界面的角落宠物插件。形象是星露谷的祝尼魔，主要用途�
 | 某个会话出现**审批 / 权限请求** | "!"气泡（常驻直到处理完）+ 原声两声啾 |
 | 某个会话**回复完成** | 笑脸气泡 + 原声升调三声啾 |
 | 审批出现后 **90 秒**仍未处理 | 「啾啾、啾啾」四声 + 卡片「会话名 / 审批还在等处理」，每 90 秒最多一次 |
-| 会话处于 running，但**转录连续 4 分钟没有新内容** | "?"气泡 + 四声啾 + 卡片「会话名 / 会话好像卡住了」 |
+| 会话处于 running，但**转录连续 4 分钟没有新内容**（等子代理时看整棵子代理树有没有动静） | "?"气泡 + 四声啾 + 卡片「会话名 / 会话好像卡住了」 |
 
 **"卡住"的判定**：不是看运行时长，而是看转录是否还在增长。数据由宿主读取会话事件流得出（`POST /api/junimo-pet/activity`），有输出就不算卡住；读不到数据时不报警，避免误报。
+
+**子代理也算在内**：主会话在等子代理时自己不会再写转录，这时宿主会顺着子代理树往下看——只要还有任意一个子代理（或孙代理）还在动，就不算卡住；所有活跃子代理都连续 4 分钟没动静了才提醒「卡住了」（按父会话名显示）。子代理结束或不再运行时，回到只看父会话自己的静默计时。事件漏掉时（插件启动前子代理就在跑）会用 `subagents.listDescendants()` 再查一次兜底。
 
 **会话状态从哪来**：谁在跑、谁在等审批 / 等回答，全部由宿主监听 DSH 事件得出，浏览器每 0.9 秒拉一次 `GET /api/junimo-pet/status`。所以 0.3 起浏览器侧没有会话状态接口也照常工作；0.2.x 上旧接口还在，两边合并着用。
 
@@ -466,7 +468,7 @@ junimo-pet/
 | `GET` | `/api/junimo-pet/health` | `{ok, llm}` |
 | `GET` | `/api/junimo-pet/diag` | 诊断信息 |
 
-读会话：`ctx.get('sessionQuery').readSurface(sessionId)`；调模型：`ctx.get('llm').stream(...)`；会话状态：`ctx.on('agent/status')` + `ctx.on('approval/request')` + `ctx.get('agents').list()`；HTTP：`ctx.webServer.register`；工具：`ctx.get('tools').register`。
+读会话：`ctx.get('sessionQuery').readSurface(sessionId)`；调模型：`ctx.get('llm').stream(...)`；会话状态：`ctx.on('agent/status')` + `ctx.on('approval/request')` + `ctx.get('agents').list()`；子代理活动：`ctx.on('subagent/start')` + `ctx.on('subagent/end')`，兜底 `ctx.get('subagents').listDescendants(sessionId)`；HTTP：`ctx.webServer.register`；工具：`ctx.get('tools').register`。
 
 ---
 
@@ -476,7 +478,7 @@ junimo-pet/
 node test/note-ui.mjs           # 505 项断言：便签（拖动/缩放/折叠/排序/合并/复制/编辑/添加）、卡片（翻页/复制/停重试/摆放/拖拽/跟随）、
                                 #   动画帧与漫游、归位落点、右键菜单、主动对话开关（需 jsdom）
 node test/nudge-timeline.mjs    # 33 项断言：提醒时机、气泡、卡片、回复完成卡片
-node test/feed-status.mjs       # 24 项断言：会话状态转发、审批/提问生命周期、老版本形态
+node test/feed-status.mjs       # 35 项断言：会话状态转发、审批/提问生命周期、老版本形态、卡住判定（含子代理树）
 node test/organize.mjs          # 36 项断言：整理接口、JSON 容错、本地时间、日期滑移、全天判定（假模型，不联网）
 node test/emote-tool.mjs        # 11 项断言：主动对话开关——默认不注册工具、开关即注册/注销、重启后保持
 node test/excerpt-budget.mjs    # 21 项断言：摘录预算、动作台账、脱敏
@@ -490,7 +492,7 @@ node test/excerpt-budget.mjs    # 21 项断言：摘录预算、动作台账、�
 
 功能清单、测试分层、变异验证和真机手测清单见 [docs/TEST-PLAN.md](docs/TEST-PLAN.md)。
 
-> 这一版（2.6.3）跑过一遍：`note-ui` 505 项、`nudge-timeline` 33 项、`feed-status` 24 项、`organize` 36 项、`emote-tool` 11 项、`excerpt-budget` 21 项，全部通过。
+> 这一版（2.6.4）跑过一遍：`note-ui` 505 项、`nudge-timeline` 33 项、`feed-status` 35 项、`organize` 36 项、`emote-tool` 11 项、`excerpt-budget` 21 项，全部通过。
 
 ---
 
