@@ -654,6 +654,48 @@ export function createJunimoHost(ctx, config) {
      （`ctx.sessions.status` / `uiSession.pendingInteractions` 都没了），
      所以改在宿主这边听事件，浏览器轮询 /status 取走。
      监听都挂在 apply 的 context 上，插件卸载时自动摘掉。 */
+  /* 子代理台账：主会话派了子代理之后，自己只会等结果，不再往自己的会话记录里写东西。
+     只看主会话的静默时长，会把「子代理还在跑」误判成卡住。
+     宿主这边记下每个父会话名下正在跑的子代理；事件漏了再问子代理服务兜底。 */
+  const activeSubagents = new Map(); /* parentSessionId -> Set<childId> */
+  const subagentStart = (info) => {
+    const parent = info && info.parentSessionId ? String(info.parentSessionId) : '';
+    const child = info && info.id ? String(info.id) : '';
+    if (!parent || !child) return;
+    let set = activeSubagents.get(parent);
+    if (!set) {
+      set = new Set();
+      activeSubagents.set(parent, set);
+    }
+    set.add(child);
+  };
+  const subagentEnd = (info) => {
+    const parent = info && info.parentSessionId ? String(info.parentSessionId) : '';
+    const child = info && info.id ? String(info.id) : '';
+    const set = parent ? activeSubagents.get(parent) : null;
+    if (!set) return;
+    set.delete(child);
+    if (!set.size) activeSubagents.delete(parent);
+  };
+  const hasTrackedSubagent = (sessionId) => {
+    const tracked = activeSubagents.get(String(sessionId));
+    return Boolean(tracked && tracked.size);
+  };
+  /* 事件可能在插件装上之前就发过了：问了子代理服务才知道。
+     这事要多读一次存储，所以只在会话已经安静到快被判卡住时才问。 */
+  const hasRunningSubagentInService = async (sessionId) => {
+    try {
+      const subagents = ctx.get('subagents');
+      if (subagents && typeof subagents.listDescendants === 'function') {
+        const list = await subagents.listDescendants(sessionId);
+        if (Array.isArray(list) && list.some((entry) => entry && entry.activity === 'running')) return true;
+      }
+    } catch (error) {
+      /* 问不到就只信事件台账 */
+    }
+    return false;
+  };
+
   const feedRows = new Map();
   const feedRow = (id) => {
     const key = String(id == null ? '' : id);
@@ -772,6 +814,8 @@ export function createJunimoHost(ctx, config) {
       row.running = false;
       touchRow(row);
     });
+    ctx.on('subagent/start', subagentStart);
+    ctx.on('subagent/end', subagentEnd);
     /* 审批：key 用 callId（同一次请求只提醒一次），没有就退回工具名 */
     watchPending(
       'approval/request',
@@ -946,11 +990,25 @@ export function createJunimoHost(ctx, config) {
       if (method === 'POST' && (tail === '/activity' || tail === '/activity/')) {
         const body = await readJson(req);
         const ids = Array.isArray(body.sessions) ? body.sessions.slice(0, 12) : [];
+        /* 浏览器自己的「多久算卡住」阈值（默认 4 分钟），跟着请求带过来 */
+        const stallMs =
+          typeof body.stallMs === 'number' && isFinite(body.stallMs) && body.stallMs > 0 ? body.stallMs : 240000;
         const sessions = {};
         await Promise.all(
           ids.map(async (id) => {
-            const age = await quietFor(ctx, String(id));
-            if (typeof age === 'number' && isFinite(age)) sessions[String(id)] = Math.max(0, Math.round(age));
+            const key = String(id);
+            if (hasTrackedSubagent(key)) {
+              /* 子代理还在干活：父会话静默是正常的，报 0 让浏览器别弹「卡住」 */
+              sessions[key] = 0;
+              return;
+            }
+            const age = await quietFor(ctx, key);
+            if (typeof age !== 'number' || !isFinite(age)) return;
+            if (age >= stallMs && (await hasRunningSubagentInService(key))) {
+              sessions[key] = 0;
+              return;
+            }
+            sessions[key] = Math.max(0, Math.round(age));
           }),
         );
         return sendJson(res, 200, { ok: true, sessions });

@@ -2952,7 +2952,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
         request = fetch(HOST_API + '/activity', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ sessions: ids }),
+          body: JSON.stringify({ sessions: ids, stallMs: STALL_MS }),
         });
       } catch (error) {
         return;

@@ -47,6 +47,22 @@ const getStatus = async (host) => {
 
 const rowOf = (payload, id) => (payload.sessions || []).find((row) => row.id === id) || null;
 
+const postActivity = async (host, ids) => {
+  const req = new EventEmitter();
+  req.method = 'POST';
+  req.url = '/api/junimo-pet/activity';
+  req.destroy = () => {};
+  const out = { body: '' };
+  const res = { setHeader() {}, end(text) { out.body = text; return Promise.resolve(); } };
+  const pending = host.route.handler(req, res);
+  process.nextTick(() => {
+    req.emit('data', Buffer.from(JSON.stringify({ sessions: ids })));
+    req.emit('end');
+  });
+  await pending;
+  return JSON.parse(out.body || '{}').sessions || {};
+};
+
 /* 1. 空着启动：没有会话，也不报错 */
 {
   const { host } = make();
@@ -203,6 +219,74 @@ const rowOf = (payload, id) => (payload.sessions || []).find((row) => row.id ===
   check(!threw, '提问事件没有 next 也不抛错', threw && threw.message);
   const row = rowOf(await getStatus(host), 'session-h');
   check(Boolean(row && row.pending && row.pending.reason === '选哪个？'), '没有 next 也记下了在等我回答', JSON.stringify(row));
+}
+
+/* 10. 卡住检测：主会话在等子代理时，自己一直没有新消息，不能算卡住 */
+{
+  const handlers = new Map();
+  const old = Date.now() - 5 * 60 * 1000;
+  const query = {
+    readSurface: async () => ({ events: [{ at: old, type: 'turn/start' }] }),
+  };
+  const ctx = {
+    effect: (fn) => fn(),
+    on(name, fn) {
+      if (!handlers.has(name)) handlers.set(name, []);
+      handlers.get(name).push(fn);
+      return () => {};
+    },
+    get(name) {
+      if (name === 'sessionQuery') return query;
+      return undefined;
+    },
+    webServer: { register: () => () => {} },
+  };
+  const host = createJunimoHost(ctx, {});
+  const emit = (name, ...args) => {
+    for (const fn of handlers.get(name) || []) fn(...args);
+  };
+  const activity = (ids) => postActivity(host, ids);
+
+  const quiet = await activity(['session-p']);
+  check(typeof quiet['session-p'] === 'number' && quiet['session-p'] >= 240000, '没有子代理时静默 5 分钟照常报卡住', JSON.stringify(quiet));
+
+  emit('subagent/start', { runId: 'r1', provider: 'main', parentSessionId: 'session-p', id: 'child-1', local: true });
+  const busy = await activity(['session-p']);
+  check(busy['session-p'] === 0, '子代理在跑时父会话报 0，不算卡住', JSON.stringify(busy));
+
+  /* 子代理的兄弟会话（另一个父会话）不受影响 */
+  emit('subagent/start', { runId: 'r2', provider: 'main', parentSessionId: 'session-other', id: 'child-2', local: true });
+  const mixed = await activity(['session-p', 'session-q']);
+  check(typeof mixed['session-q'] === 'number' && mixed['session-q'] >= 240000, '别的会话没有子代理仍照常报卡住', JSON.stringify(mixed));
+
+  emit('subagent/end', { runId: 'r1', provider: 'main', parentSessionId: 'session-p', id: 'child-1', local: true, stopReason: 'completed' });
+  const after = await activity(['session-p']);
+  check(typeof after['session-p'] === 'number' && after['session-p'] >= 240000, '子代理结束后恢复静默计时', JSON.stringify(after));
+}
+
+/* 11. 事件错过（插件启动前就开跑的子代理）：问子代理服务兜底 */
+{
+  const old = Date.now() - 5 * 60 * 1000;
+  const query = { readSurface: async () => ({ events: [{ at: old, type: 'turn/start' }] }) };
+  let running = true;
+  const subagents = { listDescendants: async () => [{ id: 'child-9', parentId: 'session-s', depth: 1, kind: 'child', activity: running ? 'running' : 'inactive', hasChildren: false, mode: 'one-shot' }] };
+  const ctx = {
+    effect: (fn) => fn(),
+    on: () => () => {},
+    get(name) {
+      if (name === 'sessionQuery') return query;
+      if (name === 'subagents') return subagents;
+      return undefined;
+    },
+    webServer: { register: () => () => {} },
+  };
+  const host = createJunimoHost(ctx, {});
+  const activity = (ids) => postActivity(host, ids);
+  const busy = await activity(['session-s']);
+  check(busy['session-s'] === 0, 'listDescendants 查到 running 子代理也算不卡住', JSON.stringify(busy));
+  running = false;
+  const done = await activity(['session-s']);
+  check(typeof done['session-s'] === 'number' && done['session-s'] >= 240000, '子代理不再 running 后恢复报卡住', JSON.stringify(done));
 }
 
 const failed = results.filter((r) => !r.ok);
