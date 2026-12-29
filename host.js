@@ -16,6 +16,11 @@ import path from 'node:path';
 
 export const API_PREFIX = '/api/junimo-pet';
 
+/* 摘要那一次调用的额度。推理模型会把思考也算在里面：实测 global:hy4flash-free
+   在 800 时还在想（1230 字思考、0 字正文），所以给够；摘要的长短由提示词管，
+   不靠砍额度。 */
+export const SUMMARY_MAX_TOKENS = 4000;
+
 /* 「主动对话」（junimo_emote 工具）的开关存在宿主这边，不放在浏览器的 localStorage：
    工具注册是宿主的事，浏览器关着的时候也要维持上一回的状态。
    两个候选位置，按顺序找一个能写的：DSH_HOME 下最干净；插件目录兜底（本地装的包一定可写） */
@@ -429,17 +434,41 @@ async function listModels(ctx) {
   return out;
 }
 
+/* 摘要只要一两句话，额度固定很小（220 token，用户定的：摘要就是要简明扼要）。
+   推理模型会把这点额度全花在思考上、正文一个字都没有，所以这里先问模型声明了哪些
+   思考档位，挑最省的一档传进去（off/none/minimal/low 优先，没有就取第一档）。
+   问不到、或者适配器不认这个档位，就退回不传——老版本 DSH 上没有这个字段。 */
+async function quietEffort(llm, provider, model) {
+  try {
+    if (typeof llm.resolveModelInfo !== 'function') return undefined;
+    const info = await llm.resolveModelInfo(provider, model);
+    const efforts = info && info.reasoning && Array.isArray(info.reasoning.efforts) ? info.reasoning.efforts : null;
+    if (!efforts || !efforts.length) return undefined;
+    const cheap = ['off', 'none', 'minimal', 'low'];
+    let pick = null;
+    for (const want of cheap) {
+      pick = efforts.find((e) => e && String(e.id).toLowerCase() === want) || null;
+      if (pick) break;
+    }
+    if (!pick) pick = efforts[0];
+    return pick && pick.id ? pick.id : undefined;
+  } catch (error) {
+    return undefined;
+  }
+}
+
 async function complete(ctx, { provider, model, system, prompt, maxTokens, timeoutMs }) {
   const llm = typeof ctx.get === 'function' ? ctx.get('llm') : null;
   if (!llm || typeof llm.stream !== 'function') throw new Error('llm service unavailable');
   if (!provider || !model) throw new Error('no model chosen for the pet');
   const route = { provider, model };
+  const effort = await quietEffort(llm, provider, model);
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs || 30_000);
-  timer.unref?.();
-  try {
-    const iterable = llm.stream({
+  const call = async (reasoningEffort) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs || 30_000);
+    timer.unref?.();
+    const options = {
       provider: route.provider,
       model: route.model,
       system,
@@ -448,29 +477,45 @@ async function complete(ctx, { provider, model, system, prompt, maxTokens, timeo
       maxTokens: maxTokens || 260,
       purpose: 'junimo-pet',
       signal: controller.signal,
-    });
-    let text = '';
-    let truncated = false;
-    for await (const chunk of iterable) {
-      if (!chunk || typeof chunk !== 'object') continue;
-      if (chunk.type === 'text-delta' && chunk.text) text += chunk.text;
-      else if (chunk.type === 'finish') {
-        const reason = chunk.reason || {};
-        if (reason.kind === 'error') {
-          throw new Error((reason.failure && reason.failure.message) || 'model call failed');
+    };
+    if (reasoningEffort !== undefined) options.reasoningEffort = reasoningEffort;
+    try {
+      const iterable = llm.stream(options);
+      let text = '';
+      let truncated = false;
+      for await (const chunk of iterable) {
+        if (!chunk || typeof chunk !== 'object') continue;
+        if (chunk.type === 'text-delta' && chunk.text) text += chunk.text;
+        else if (chunk.type === 'finish') {
+          const reason = chunk.reason || {};
+          if (reason.kind === 'error') {
+            const error = new Error((reason.failure && reason.failure.message) || 'model call failed');
+            error.code = reason.failure && reason.failure.code;
+            throw error;
+          }
+          if (reason.kind === 'aborted') throw new Error('model call aborted');
+          if (reason.kind === 'max-tokens') truncated = true;
         }
-        if (reason.kind === 'aborted') throw new Error('model call aborted');
-        if (reason.kind === 'max-tokens') truncated = true;
       }
+      /* 一个字都没有时要说清楚是为什么：推理模型把额度烧在思考上，正文就是空的，
+         这种情况以前会静默地变成「没结果」，卡片上什么都看不到 */
+      if (!text.trim()) {
+        throw new Error(truncated ? '模型的输出额度被思考过程用完了（max-tokens），没有正文' : '模型没有输出正文');
+      }
+      return text.trim();
+    } finally {
+      clearTimeout(timer);
     }
-    /* 一个字都没有时要说清楚是为什么：推理模型把额度烧在思考上，正文就是空的，
-       这种情况以前会静默地变成「没结果」，卡片上什么都看不到 */
-    if (!text.trim()) {
-      throw new Error(truncated ? '模型的输出额度被思考过程用完了（max-tokens），没有正文' : '模型没有输出正文');
-    }
-    return text.trim();
-  } finally {
-    clearTimeout(timer);
+  };
+
+  try {
+    return await call(effort);
+  } catch (error) {
+    /* 档位不被这个适配器认（或不支持显式指定）→ 不带档位再来一次；
+       其它错误（额度、网络）原样抛出，别白白多打一次请求 */
+    const message = String((error && error.message) || '');
+    if (effort === undefined || !/effort|reasoning|unsupported/i.test(message)) throw error;
+    return call(undefined);
   }
 }
 
@@ -799,6 +844,38 @@ export function createJunimoHost(ctx, config) {
     });
   };
 
+  /* 「等人」不只审批和提问：Composer Plus 的 request_secret 让模型向你要一个密钥，
+     用户要在卡片里输入，工具就一直等着。它不走 approval/request，也不是
+     user-questions，所以在这里按工具名认一下：pre-execute 挂上、post-execute 摘掉。 */
+  const WAITING_TOOLS = { request_secret: 'secret' };
+  const pendingOfTool = (exec) => {
+    const name = exec && exec.name ? String(exec.name) : '';
+    const kind = WAITING_TOOLS[name];
+    if (!kind) return null;
+    const args = exec && exec.arguments && typeof exec.arguments === 'object' ? exec.arguments : {};
+    const label = typeof args.label === 'string' ? args.label.trim() : '';
+    const purpose = typeof args.purpose === 'string' ? args.purpose.trim() : '';
+    const reason = label ? (purpose ? label + ' · ' + purpose : label) : '';
+    return {
+      key: 'tool:' + String((exec && exec.callId) || name) + ':' + label,
+      toolName: name,
+      reason,
+      kind,
+    };
+  };
+  const markToolPending = (exec, on) => {
+    const pending = pendingOfTool(exec);
+    if (!pending) return;
+    const row = feedRow(exec && exec.agent ? exec.agent.id : '');
+    if (!row) return;
+    if (on) {
+      row.pending = pending;
+    } else if (row.pending && row.pending.key === pending.key) {
+      row.pending = null;
+    }
+    touchRow(row);
+  };
+
   try {
     const agents = ctx.get('agents');
     if (agents && typeof agents.list === 'function') {
@@ -848,6 +925,14 @@ export function createJunimoHost(ctx, config) {
       if (!row) return;
       row.running = false;
       touchRow(row);
+    });
+    ctx.on('tools/pre-execute', (exec, next) => {
+      markToolPending(exec, true);
+      return next();
+    });
+    ctx.on('tools/post-execute', (exec, result, next) => {
+      markToolPending(exec, false);
+      return next();
     });
     ctx.on('subagent/start', subagentStart);
     ctx.on('subagent/end', subagentEnd);
@@ -921,9 +1006,9 @@ export function createJunimoHost(ctx, config) {
       model: route && route.model,
       system: SYSTEM_PROMPT,
       prompt,
-      /* 摘要就是要短：220 够写一句结论加三条要点，别为了推理模型加额度，
-         那样只会让摘要变啰嗦；没吐正文时把原因报给用户 */
-      maxTokens: 220,
+      /* 用户定的：额度给 800。推理模型会把思考也算在里面，220 常常连正文都没开始；
+         摘要仍然要求「一句话 + 最多三条要点」，长短由提示词管，不靠砍额度 */
+      maxTokens: SUMMARY_MAX_TOKENS,
       /* 本地小模型（llama.cpp 之类）首 token 可能要几十秒，30 秒不够 */
       timeoutMs: 120_000,
     });

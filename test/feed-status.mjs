@@ -329,6 +329,67 @@ const postActivity = async (host, ids) => {
   check(typeof done['session-s'] === 'number' && done['session-s'] >= 240000, '子代理不再 running 后按父会话自己的静默计时', JSON.stringify(done));
 }
 
+/* 12. 密钥输入（Composer Plus 的 request_secret）：它不走审批事件，
+       工具执行期间一直等着用户填卡片，要在 /status 里也算「在等我」 */
+{
+  const handlers = new Map();
+  const ctx = {
+    effect: (fn) => fn(),
+    on(name, fn) {
+      if (!handlers.has(name)) handlers.set(name, []);
+      handlers.get(name).push(fn);
+      return () => {};
+    },
+    get() {
+      return undefined;
+    },
+    webServer: { register: () => () => {} },
+  };
+  const host = createJunimoHost(ctx, {});
+  const runPre = async (exec) => {
+    const list = handlers.get('tools/pre-execute') || [];
+    let chain = async () => ({ kind: 'allow' });
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+      const fn = list[i];
+      const next = chain;
+      chain = () => fn(exec, next);
+    }
+    return chain();
+  };
+  const runPost = async (exec) => {
+    const list = handlers.get('tools/post-execute') || [];
+    let chain = async () => ({ kind: 'accept' });
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+      const fn = list[i];
+      const next = chain;
+      chain = () => fn(exec, { isError: false, value: null, content: [] }, next);
+    }
+    return chain();
+  };
+
+  const exec = {
+    name: 'request_secret',
+    callId: 'call-secret-1',
+    arguments: { label: 'GitHub token', purpose: '用它读私有仓库' },
+    agent: { id: 'session-k' },
+  };
+  const decision = await runPre(exec);
+  check(decision && decision.kind === 'allow', 'pre-execute 的决定原样传回去', JSON.stringify(decision));
+  const during = rowOf(await getStatus(host), 'session-k');
+  check(!!during && !!during.pending && during.pending.toolName === 'request_secret', 'request_secret 执行期间算「在等我」', JSON.stringify(during));
+  check(!!during && during.pending.kind === 'secret', 'pending 标出这是密钥输入', JSON.stringify(during && during.pending));
+  check(!!during && during.pending.reason.indexOf('GitHub token') >= 0, 'pending 带上要输入的东西的名字', JSON.stringify(during && during.pending));
+
+  await runPost(exec);
+  const after = rowOf(await getStatus(host), 'session-k');
+  check(!!after && after.pending === null, '用户填完（工具结束）就摘掉 pending', JSON.stringify(after));
+
+  /* 别的工具不该被当成在等我 */
+  await runPre({ name: 'bash', callId: 'call-2', arguments: { command: 'ls' }, agent: { id: 'session-k' } });
+  const other = rowOf(await getStatus(host), 'session-k');
+  check(!!other && other.pending === null, '普通工具不算在等我', JSON.stringify(other));
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(failed.length ? 'FAILED ' + failed.length + ' / ' + results.length : 'OK  会话状态监视（宿主侧）全部通过');
 process.exit(failed.length ? 1 : 0);

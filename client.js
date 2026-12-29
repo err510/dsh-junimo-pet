@@ -2090,6 +2090,8 @@ window.__ModuleLoader__.load({
       /* which sessions are waiting / still working: read straight from the
          session list, no model involved */
       const pendingIds = new Set();
+      /* 在等我的是什么：审批 / 提问 / 密钥输入（request_secret）——提醒文案要分得清 */
+      const pendingMeta = new Map();
       const runningIds = new Set();
       let lastPendingCount = -1;
       let stopped = false;
@@ -2147,7 +2149,11 @@ window.__ModuleLoader__.load({
         });
 
         pendingIds.clear();
-        pending.forEach((_row, id) => pendingIds.add(String(id)));
+        pendingMeta.clear();
+        pending.forEach((row, id) => {
+          pendingIds.add(String(id));
+          if (row && row.kind) pendingMeta.set(String(id), { kind: String(row.kind), reason: String(row.reason || '') });
+        });
         runningIds.clear();
         statuses.forEach((row, id) => {
           if (row && row.running) runningIds.add(String(id));
@@ -2206,6 +2212,15 @@ window.__ModuleLoader__.load({
         },
         pendingLabel() {
           return joinLabels(pendingIds);
+        },
+        /* 第一个在等我的东西的类型与说明（没有就空串） */
+        pendingKind() {
+          for (const item of pendingMeta.values()) return item.kind;
+          return '';
+        },
+        pendingReason() {
+          for (const item of pendingMeta.values()) return item.reason;
+          return '';
         },
         runningLabel() {
           return joinLabels(runningIds);
@@ -6665,7 +6680,15 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
               emoter.show('alert', { sticky: true });
               const who = label(watcher && watcher.pendingLabel);
               if (typeof playSprite === 'function') playSprite('wave');
-              showAlertCard(who, '审批还在等处理', 'approval');
+              const waitingKind = label(watcher && watcher.pendingKind);
+              const waitingWhy = label(watcher && watcher.pendingReason);
+              const waitingLine =
+                waitingKind === 'secret'
+                  ? waitingWhy
+                    ? '等你输入密钥：' + waitingWhy.slice(0, 40)
+                    : '等你输入密钥'
+                  : '审批还在等处理';
+              showAlertCard(who, waitingLine, 'approval');
               if (!current.prefs.muted) Voice.play('call');
             }
           } else {
