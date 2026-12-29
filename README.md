@@ -4,7 +4,7 @@ DSH 界面的角落宠物插件。形象是星露谷的祝尼魔，主要用途�
 
 - 所有素材内嵌在 `client.js`，无外部文件、无 CDN 依赖
 - 声音、动画、气泡全部本地运行
-- 兼容 **DSH 0.2.x / 0.3.x**：会话状态由宿主监视（0.3 起浏览器侧不再提供），浏览器只负责显示
+- 兼容 **DSH 0.2.x / 0.3.x / 0.4.x**（0.4.0-rc.1 上实测）：会话状态由宿主监视（0.3 起浏览器侧不再提供），浏览器只负责显示
 
 **默认值**：声音开 · 心情气泡开 · 主动对话关 · 绿色 · **静止开**（不蹦跳，不漫游）· AI 播报关 · 摘要保留关 · 大小96px
 
@@ -225,6 +225,7 @@ DSH 界面的角落宠物插件。形象是星露谷的祝尼魔，主要用途�
 | 静止 | 停止蹦跳和漫游，换成一张站立帧；声音和气泡照常 |
 | 漫游 | 静止关掉后才出现。打开后在整个屏幕里随机走动 |
 | AI 播报 | 默认关闭。已有模型时点一下直接打开；还没选模型会先弹列表 |
+| 摘要保留 | 默认关闭（只留最新一条）。打开后可以往回翻，右边的小步进器设保留条数 2–20 |
 | 模型 | 选择 AI 播报和便签整理使用的 provider / 模型，选中即保存 |
 | 便签 | 打开便签面板，写内容后一键整理成待办 + 记事 |
 | 大小 | 72 / 96 / 128 px，卡片与气泡同步缩放 |
@@ -255,7 +256,7 @@ DSH 界面的角落宠物插件。形象是星露谷的祝尼魔，主要用途�
   - 卡片上方放得下「宠物 + 头顶气泡」就站上方；放不下就退到下方，气泡改挂宠物下方；上下都不行才站到卡片侧面
 - **展开不会溢出屏幕**：卡片位置按实测高度夹进视口，折叠在屏幕最底下时展开也还在屏幕内
 - 点击卡片可展开 / 收起要点
-- **摘要卡片右上角有「复制」和「关闭」两个小按钮**（贴着右上角，离边框约 5px），它们和标题挤在同一行：标题太长就先省略（…），按钮位置不动
+- **摘要卡片右上角有「复制」和「关闭」两个小按钮**（贴着右上角），它们和标题挤在同一行：标题太长就先省略（…），按钮位置不动
 - **摘要和要点在下面，满整行宽度**，完全不受按钮影响——挤占的只有标题那一行
 - 复制出来是 **Markdown**：会话名加粗、摘要一段、要点是 `- ` 列表，粘到聊天框或笔记里直接能渲染；点复制不会把卡片折叠（按钮提示是「复制为 Markdown」）
 - **只有 AI 播报的摘要才有复制按钮**——审批、卡住、表情这类提醒卡片那一行只有「关闭」（提醒本来就是给你看一句就走，没有可复制的摘要）
@@ -295,11 +296,11 @@ DSH 界面的角落宠物插件。形象是星露谷的祝尼魔，主要用途�
 
 ## 视觉
 
-- **像素画**：取自游戏 `Junimo.xnb` 的 8 帧跳跃循环，16×16 一帧，运行时展开为 SVG `<path>`（同色像素合并成一条路径，`shape-rendering: crispEdges`）；脚下的投影也是矢量画的，不用 CSS 滤镜
+- **像素画**：取自游戏 `Junimo.xnb` 的图集（正面跳 / 背面跳 / 迈腿 / 挥手 / 欢呼 / 伸懒腰 / 旋转星星，共 44 帧），16×16 一帧，运行时展开为 SVG `<path>`（同色像素合并成一条路径，`shape-rendering: crispEdges`）；脚下的投影也是矢量画的，不用 CSS 滤镜
 - **表情气泡**：取自游戏 12 张表情贴图，14×14 格，无尾巴
-- **字体**：内嵌 Zpix（最像素），子集化后约 216 KB，base64 内嵌
+- **字体**：内嵌 Zpix（最像素），子集化后约 211 KB，base64 内嵌
 - **动作**：直接取自游戏 `Junimo.xnb` 的帧，16×16 一帧、95ms 一帧（星星 70ms）
-  - 待机：正面跳 8 帧；向上跳用背面跳（原图正反帧一样，纯位移区分方向）
+  - 待机：正面跳 8 帧；向上跳用同一套动作的暗色变体（游戏里那 8 帧整体偏暗，用来表示背过去），方向靠位移表达
   - 左右：迈腿 12 帧里的「腿出现→腿消失」7 帧，向右原样、向左镜像
   - 挥手：4 帧，一次性；欢呼：4 帧 + 头顶绕纵轴旋转的星星 8 帧，一次性
   - 原游戏没有侧面 / 背面素材，所有方向都靠位移表达
@@ -307,7 +308,7 @@ DSH 界面的角落宠物插件。形象是星露谷的祝尼魔，主要用途�
 - **漫游途中会偶尔停下来做动作**：伸个懒腰或者欢呼一下（用的是星露谷官方的 stretch / cheer 图），做完接着走；**40 秒内最多一次**，而且朝上走的时候不做（那时是背影，看不见）
 - **撞到边就换向**：剩下的步数作废，立刻换个走得通的方向；四周都堵住时掉头，不会卡在角落原地踏步
 - 位置用 CSS 过渡平滑推进（760ms 一个身位），不是每步瞬移
-- **动画与气泡都由 JS 定时器驱动**，不使用 CSS 动画
+- **精灵帧和气泡内容都由 JS 定时器驱动**（95ms 一帧，星星 70ms）；CSS 动画只用在淡入、气泡弹出、星星入场这些一次性小效果上
 
 ---
 
@@ -322,7 +323,7 @@ DSH 界面的角落宠物插件。形象是星露谷的祝尼魔，主要用途�
 | 参与摘录的轮数 | 最多 6 轮，从最新一轮往前取，整轮进整轮出 |
 | 每轮工具条目 | 最多 8 条，附在 `[动作]` 行 |
 | 系统提示 | 249 字 |
-| 输出上限 | `maxTokens: 220` |
+| 输出上限 | `maxTokens: 4000`（推理模型会把思考也算进去，实测 1500 token 才动笔） |
 
 每轮摘录会附带一行 `[动作]`，列出该轮调用的工具和涉及的文件，用较少字数保留关键信息。
 
@@ -365,7 +366,7 @@ AI 播报会把最近几轮对话发给**你选的模型**，所以发送前做�
 | --- | --- |
 | `01:30 请求已发出，已等 12 秒…` | 请求在路上，秒数每秒刷新 |
 | `01:30 上次失败 · timeout · Request timed out.` | 调用失败，原因是模型侧返回的原文 |
-| `01:30 上次失败 · error · 模型的输出额度被思考过程用完了（max-tokens），没有正文` | 模型把额度全花在思考上、没留下正文。摘要刻意只给 220 token（短才好看），所以这种情况换一个不用长时间思考的模型 |
+| `01:30 上次失败 · error · 模型的输出额度被思考过程用完了（max-tokens），没有正文` | 模型把 4000 token 全花在思考上、没留下正文。换一个不用长时间思考的模型，或者把额度再调大（`host.js` 的 `SUMMARY_MAX_TOKENS`） |
 
 正常出结果时不显示这一行。
 
@@ -423,7 +424,7 @@ https://github.com/err510/dsh-junimo-pet
 
 | 想用 | 需要做什么 |
 | --- | --- |
-| 提醒（审批 / 回复完成 / 卡住） | 什么都不用配，装上就有 |
+| 提醒（审批 / 密钥请求 / 回复完成 / 卡住） | 什么都不用配，装上就有 |
 | 声音、表情、颜色、大小 | 右键菜单里调 |
 | 便签：写、勾选、倒计时、折叠 | 不用配模型 |
 | 便签：一键整理 | 右键 → 模型，挑一个（没挑的话点整理会提示，并给「去选模型」按钮） |
@@ -453,6 +454,7 @@ junimo-pet/
 │   ├── excerpt-budget.mjs   # 摘录预算与脱敏测试
 │   ├── organize.mjs         # 便签整理接口测试（假模型）
 │   ├── emote-tool.mjs       # 主动对话开关测试（宿主侧）
+│   ├── summary-effort.mjs   # 摘要额度与思考档位测试（宿主侧）
 │   └── note-ui.mjs          # 界面渲染测试（需要 jsdom，缺了就跳过）
 ├── LICENSE
 └── README.md
@@ -464,16 +466,18 @@ junimo-pet/
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| `POST` | `/api/junimo-pet/summary` | 入参 `{sessionId, title, provider, model}`，返回 `{ok, line, points}` |
+| `POST` | `/api/junimo-pet/summary` | 入参 `{sessionId, title, provider, model}`，返回 `{ok, line, points, title}` |
 | `POST` | `/api/junimo-pet/organize` | 入参 `{text, provider, model, now}`，返回 `{ok, todos: [{text, due}], notes}` |
 | `GET` | `/api/junimo-pet/status` | 会话快照 `[{id, title, running, pending, at}]`，浏览器每 0.9 秒拉一次 |
 | `POST` | `/api/junimo-pet/activity` | 入参 `{sessions: [id]}`，返回每个会话的静默毫秒数 |
 | `GET` | `/api/junimo-pet/commands?since=N` | 取 `junimo_emote` 命令队列 |
 | `GET` | `/api/junimo-pet/models` | provider / 模型目录 |
+| `GET` | `/api/junimo-pet/tool` | 主动对话开关 `{emote: bool}` |
+| `POST` | `/api/junimo-pet/tool` | 打开 / 关闭主动对话（`{emote: bool}`） |
 | `GET` | `/api/junimo-pet/health` | `{ok, llm}` |
 | `GET` | `/api/junimo-pet/diag` | 诊断信息 |
 
-读会话：`ctx.get('sessionQuery').readSurface(sessionId)`；调模型：`ctx.get('llm').stream(...)`；会话状态：`ctx.on('agent/status')` + `ctx.on('approval/request')` + `ctx.get('agents').list()`；子代理活动：`ctx.on('subagent/start')` + `ctx.on('subagent/end')`，兜底 `ctx.get('subagents').listDescendants(sessionId)`；HTTP：`ctx.webServer.register`；工具：`ctx.get('tools').register`。
+读会话：`ctx.get('sessionQuery').readSurface(sessionId)`；调模型：`ctx.get('llm').stream(...)`；会话状态：`ctx.on('agent/status')` + `ctx.on('api-session/added|removed|status')` + `ctx.on('approval/request')` + `ctx.on('user-questions/request')` + `ctx.get('agents').list()`；密钥请求：`ctx.on('tools/pre-execute')` + `ctx.on('tools/post-execute')`；子代理活动：`ctx.on('subagent/start')` + `ctx.on('subagent/end')`，兜底 `ctx.get('subagents').listDescendants(sessionId)`；HTTP：`ctx.webServer.register`；工具：`ctx.get('tools').register`。
 
 ---
 
@@ -483,7 +487,7 @@ junimo-pet/
 node test/note-ui.mjs           # 505 项断言：便签（拖动/缩放/折叠/排序/合并/复制/编辑/添加）、卡片（翻页/复制/停重试/摆放/拖拽/跟随）、
                                 #   动画帧与漫游、归位落点、右键菜单、主动对话开关（需 jsdom）
 node test/nudge-timeline.mjs    # 33 项断言：提醒时机、气泡、卡片、回复完成卡片
-node test/feed-status.mjs       # 35 项断言：会话状态转发、审批/提问生命周期、老版本形态、卡住判定（含子代理树）
+node test/feed-status.mjs       # 41 项断言：会话状态转发、审批/提问生命周期、老版本形态、卡住判定（含子代理树）、密钥请求
 node test/organize.mjs          # 36 项断言：整理接口、JSON 容错、本地时间、日期滑移、全天判定（假模型，不联网）
 node test/emote-tool.mjs        # 11 项断言：主动对话开关——默认不注册工具、开关即注册/注销、重启后保持
 node test/summary-effort.mjs    # 12 项断言：摘要额度、思考档位挑选、档位被拒时的重试
