@@ -31,6 +31,8 @@ DSH 界面的角落宠物插件。形象是星露谷的祝尼魔，主要用途�
 
 **"卡住"的判定**：不是看运行时长，而是看转录是否还在增长。数据由宿主读取会话事件流得出（`POST /api/junimo-pet/activity`），有输出就不算卡住；读不到数据时不报警，避免误报。
 
+**什么算"在跑"**：只有**还有一轮没结束**的会话才算在跑（宿主看 `agents.turnBoundaryOf(session)` 的 `openTurnStartSeq`）。DSH 会把刚打开的会话 agent 留在内存里，早就聊完的也在——它们不是"在跑"，不会被当成卡住。浏览器侧也只把此刻还在跑的会话当作卡住候选。
+
 **子代理也算在内**：主会话在等子代理时自己不会再写转录，这时宿主会顺着子代理树往下看——只要还有任意一个子代理（或孙代理）还在动，就不算卡住；所有活跃子代理都连续 4 分钟没动静了才提醒「卡住了」（按父会话名显示）。子代理结束或不再运行时，回到只看父会话自己的静默计时。事件漏掉时（插件启动前子代理就在跑）会用 `subagents.listDescendants()` 再查一次兜底。
 
 **会话状态从哪来**：谁在跑、谁在等审批 / 等回答，全部由宿主监听 DSH 事件得出，浏览器每 0.9 秒拉一次 `GET /api/junimo-pet/status`。所以 0.3 起浏览器侧没有会话状态接口也照常工作；0.2.x 上旧接口还在，两边合并着用。
@@ -497,8 +499,8 @@ junimo-pet/
 ```bash
 node test/note-ui.mjs           # 540 项断言：便签（拖动/缩放/折叠/排序/合并/复制/编辑/添加/粘贴图片/看大图）、卡片（翻页/复制/停重试/摆放/拖拽/跟随）、
                                 #   动画帧与漫游、归位落点、右键菜单、主动对话开关、分会话播报开关（需 jsdom）
-node test/nudge-timeline.mjs    # 33 项断言：提醒时机、气泡、卡片、回复完成卡片
-node test/feed-status.mjs       # 41 项断言：会话状态转发、审批/提问生命周期、老版本形态、卡住判定（含子代理树）、密钥请求
+node test/nudge-timeline.mjs    # 35 项断言：提醒时机、气泡、卡片、回复完成卡片、卡住判定（含旧会话不误报）
+node test/feed-status.mjs       # 44 项断言：会话状态转发、审批/提问生命周期、老版本形态、卡住判定（含子代理树）、密钥请求、启动时哪些会话算在跑
 node test/organize.mjs          # 50 项断言：整理接口、JSON 容错、本地时间、日期滑移、全天判定、便签图片（假模型，不联网）
 node test/emote-tool.mjs        # 11 项断言：主动对话开关——默认不注册工具、开关即注册/注销、重启后保持
 node test/summary-effort.mjs    # 12 项断言：摘要额度、思考档位挑选、档位被拒时的重试
@@ -513,7 +515,7 @@ node test/excerpt-budget.mjs    # 21 项断言：摘录预算、动作台账、�
 
 功能清单、测试分层、变异验证和真机手测清单见 [docs/TEST-PLAN.md](docs/TEST-PLAN.md)。
 
-> 这一版（2.7.0）跑过一遍：`note-ui` 540 项、`nudge-timeline` 33 项、`feed-status` 41 项、`organize` 50 项、`emote-tool` 11 项、`summary-effort` 12 项、`excerpt-budget` 21 项，全部通过。
+> 这一版（2.7.0）跑过一遍：`note-ui` 540 项、`nudge-timeline` 35 项、`feed-status` 44 项、`organize` 50 项、`emote-tool` 11 项、`summary-effort` 12 项、`excerpt-budget` 21 项，全部通过。
 
 ---
 
