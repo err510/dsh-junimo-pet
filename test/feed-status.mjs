@@ -12,7 +12,7 @@ const check = (ok, label, detail) => {
   console.log((ok ? 'PASS  ' : 'FAIL  ') + label + (ok || !detail ? '' : '  ← ' + detail));
 };
 
-const make = (agents) => {
+const make = (agents, boundaryOf) => {
   const handlers = new Map();
   const ctx = {
     effect: (fn) => fn(),
@@ -22,7 +22,9 @@ const make = (agents) => {
       return () => {};
     },
     get(name) {
-      if (name === 'agents') return { list: () => agents || [] };
+      if (name === 'agents') {
+        return { list: () => agents || [], turnBoundaryOf: (session) => (boundaryOf ? boundaryOf(session) : { openTurnStartSeq: null }) };
+      }
       return undefined;
     },
     webServer: { register: () => () => {} },
@@ -85,11 +87,12 @@ const postActivity = async (host, ids) => {
   check(!!after && after.title === '迁移子域名（改过）', 'agent 上的标题优先更新', JSON.stringify(after));
 }
 
-/* 3. 插件启动时已经在跑的会话：先当在跑，idle 才算「回复完了」 */
+/* 3. 插件启动时已经在跑的会话：只有「还有一轮没结束」的才算在跑，idle 才算「回复完了」 */
 {
-  const { host, emit } = make([{ id: 'session-live', session: { header: { title: '在跑的' } } }]);
+  const live = { id: 'session-live', session: { header: { title: '在跑的' } } };
+  const { host, emit } = make([live], (session) => ({ openTurnStartSeq: session === live.session ? 7 : null }));
   const row = rowOf(await getStatus(host), 'session-live');
-  check(!!row && row.running === true, '启动时活着的 agent 视为在跑', JSON.stringify(row));
+  check(!!row && row.running === true, '启动时还有一轮没结束的 agent 视为在跑', JSON.stringify(row));
   emit('agent/status', { agent: { id: 'session-live' }, status: 'idle' });
   const after = rowOf(await getStatus(host), 'session-live');
   check(!!after && after.running === false, '随后 idle 正确翻转', JSON.stringify(after));
@@ -388,6 +391,39 @@ const postActivity = async (host, ids) => {
   await runPre({ name: 'bash', callId: 'call-2', arguments: { command: 'ls' }, agent: { id: 'session-k' } });
   const other = rowOf(await getStatus(host), 'session-k');
   check(!!other && other.pending === null, '普通工具不算在等我', JSON.stringify(other));
+}
+
+/* 12. 启动时 agents.list() 里的「活着的 agent」不等于「在跑的 agent」
+       早就聊完、只是停在内存里的会话不能记成 running，否则 4 分钟后会被当成卡住 */
+{
+  const handlers = new Map();
+  const idle = { id: 'session-idle', session: { header: { title: '早就聊完的会话' } } };
+  const busy = { id: 'session-busy', session: { header: { title: '正在跑的会话' } } };
+  const ctx = {
+    effect: (fn) => fn(),
+    on(name, fn) {
+      if (!handlers.has(name)) handlers.set(name, []);
+      handlers.get(name).push(fn);
+      return () => {};
+    },
+    get(name) {
+      if (name === 'agents') {
+        return {
+          list: () => [idle, busy],
+          turnBoundaryOf: (session) => ({ openTurnStartSeq: session === busy.session ? 5 : null }),
+        };
+      }
+      return undefined;
+    },
+    webServer: { register: () => () => {} },
+  };
+  const host = createJunimoHost(ctx, {});
+  const payload = await getStatus(host);
+  const idleRow = rowOf(payload, 'session-idle');
+  const busyRow = rowOf(payload, 'session-busy');
+  check(Boolean(idleRow) && idleRow.running === false, '12 早就聊完的会话启动时不算在跑', JSON.stringify(idleRow));
+  check(Boolean(busyRow) && busyRow.running === true, '12 真的还有一轮没结束的会话算在跑', JSON.stringify(busyRow));
+  check(Boolean(idleRow) && idleRow.title === '早就聊完的会话', '12 启动时也记下了标题', JSON.stringify(idleRow));
 }
 
 const failed = results.filter((r) => !r.ok);

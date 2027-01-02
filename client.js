@@ -3014,7 +3014,13 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
        transcript last grew. The browser cannot read it, so the host answers.
        The reply is matched by session id, never by arrival order. */
     function probeStaleness(ids, onData) {
-      if (!ids || !ids.length || typeof fetch !== 'function') return;
+      if (!ids || !ids.length) {
+        /* 一个在跑的都没有：上一轮留下的静默时长作废，
+           否则等下一个会话跑起来时，会拿旧记录报「卡住了」 */
+        activityById.clear();
+        return;
+      }
+      if (typeof fetch !== 'function') return;
       let request;
       try {
         request = fetch(HOST_API + '/activity', {
@@ -7035,9 +7041,14 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         function stalledSession(current) {
           if (!current.running) return null;
           if (!activityById.size) return null;
+          /* 只认此刻还在跑的会话：已经结束的会话不该因为上一轮留下的静默时长被报卡住 */
+          const live = new Set();
+          runningIdsForProbe().forEach((id) => live.add(bareId(id)));
+          if (!live.size) return null;
           let worst = null;
           let worstId = null;
           activityById.forEach((age, id) => {
+            if (!live.has(bareId(id))) return;
             if (typeof age !== 'number' || !isFinite(age) || age < STALL_MS) return;
             if (worst === null || age > worst) {
               worst = age;

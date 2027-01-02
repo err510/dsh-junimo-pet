@@ -516,5 +516,55 @@ const check = (name, cond, detail) => { console.log((cond ? 'PASS  ' : 'FAIL  ')
   check('开着播报才会请求摘要', app.summaryCalls() > 0, 'calls=' + app.summaryCalls());
 }
 
+/* ---- scenario 11: 早就聊完的会话不该因为上一轮的静默被报「卡住」 ---- */
+{
+  const app = await boot({ muted: false, size: 96, x: null, y: null, mood: false, talk: false });
+  app.setRunning(new Map([['s1', { running: true }]]));
+  app.list.set({ ids: ['s1'], byId: { s1: { title: '拿快过期 token 做点有趣的事' } } });
+  app.activity('s1');
+  app.gesture();
+  await advance(1500);
+  /* s1 一直没动静，4 分钟后确实该报一次 */
+  let want = nowMs + 270000;
+  while (nowMs < want) { await advance(15000); if (callsOf(app).length) break; }
+  check('11 前提：s1 安静 4 分钟后报了卡住', callsOf(app).length === 1, 'calls=' + callsOf(app).length);
+
+  /* s1 结束（回复完成），换成 s2 在跑、s2 有输出 */
+  app.plays.length = 0;
+  app.setRunning(new Map([['s1', { running: false }], ['s2', { running: true }]]));
+  app.list.set({ ids: ['s1', 's2'], byId: { s1: { title: '拿快过期 token 做点有趣的事' }, s2: { title: '当前会话' } } });
+  app.activity('s2');
+  await advance(1500);
+  /* 再跑 5 分钟，s2 一直在写；这段时间 s1 的旧静默时长不能变成新的卡住提醒 */
+  for (let i = 0; i < 20; i += 1) {
+    app.activity('s2');
+    await advance(15000);
+  }
+  const stale = callsOf(app).filter((p) => p.notes === 4);
+  check('11 已经结束的会话不再报卡住', stale.length === 0, 'calls=' + stale.length);
+  const cardNow = app.card();
+  check('11 卡片也不是那个旧会话的卡住提醒', !cardNow || String(cardNow.title || '').indexOf('拿快过期') < 0, JSON.stringify(cardNow && cardNow.title));
+}
+
+/* ---- scenario 12: 在跑的会话静默后，别的会话动起来也不该把它冲掉成误报 ---- */
+{
+  const app = await boot({ muted: false, size: 96, x: null, y: null, mood: false, talk: false });
+  app.setRunning(new Map([['s1', { running: true }]]));
+  app.list.set({ ids: ['s1'], byId: { s1: { title: '一直跑着的会话' } } });
+  app.activity('s1');
+  app.gesture();
+  await advance(1500);
+  /* s1 安静，s2 这时候才开跑并且一直有输出 */
+  app.setRunning(new Map([['s1', { running: true }], ['s2', { running: true }]]));
+  app.list.set({ ids: ['s1', 's2'], byId: { s1: { title: '一直跑着的会话' }, s2: { title: '新会话' } } });
+  app.activity('s2');
+  let want = nowMs + 300000;
+  while (nowMs < want) { app.activity('s2'); await advance(15000); }
+  const c = callsOf(app);
+  check('12 s1 一直没动静，仍然会报一次卡住', c.length === 1, 'calls=' + c.length);
+  const cardNow = app.card();
+  check('12 报的是 s1 而不是在动的 s2', Boolean(cardNow) && String(cardNow.title || '') === '一直跑着的会话', JSON.stringify(cardNow && cardNow.title));
+}
+
 console.log(failures ? 'FAILED ' + failures : 'OK  模拟测试全部通过');
 process.exit(failures ? 1 : 0);

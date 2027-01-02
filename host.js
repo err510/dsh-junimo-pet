@@ -886,14 +886,27 @@ export function createJunimoHost(ctx, config) {
     touchRow(row);
   };
 
+  /* 一个活着的 agent 是不是「在跑」：看它有没有一轮还没结束。
+     agents.list() 给的是所有活着的 agent——只是停在内存里、早就聊完的也在里面，
+     一律当 running 会让它们永远回不到 false（agent/status 只在状态切换时才发），
+     4 分钟后就被当成「卡住了」。 */
+  const hasOpenTurn = (agents, agent) => {
+    try {
+      const session = agent && agent.session;
+      if (!session) return false;
+      const boundary = agents && typeof agents.turnBoundaryOf === 'function' ? agents.turnBoundaryOf(session) : null;
+      return Boolean(boundary && boundary.openTurnStartSeq != null);
+    } catch (error) {
+      return false;
+    }
+  };
   try {
     const agents = ctx.get('agents');
     if (agents && typeof agents.list === 'function') {
       for (const agent of agents.list() || []) {
         const row = feedRow(agent && agent.id);
         if (!row) continue;
-        /* 插件刚装好时正在跑的会话：先当作在跑，等它 idle 才算「回复完了」 */
-        row.running = true;
+        row.running = hasOpenTurn(agents, agent);
         const title = titleOfAgent(agent);
         if (title) row.title = title;
         touchRow(row);
