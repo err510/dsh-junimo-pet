@@ -1577,6 +1577,8 @@ window.__ModuleLoader__.load({
         /* 漫游：静止关掉之后才会出现在菜单里，默认关 */
         roam: false,
         talk: false,
+        /* 单会话例外：{ 会话 id: true/false }。没有条目的会话跟着 talk（全局）走 */
+        talkBySession: {},
         aiProvider: '',
         aiModel: '',
         /* 摘要保留：默认关，只留最新的一条；打开后按 keepCount 留几条 */
@@ -1608,6 +1610,18 @@ window.__ModuleLoader__.load({
 
           /* off unless the user turned it on AND picked a model */
           talk: parsed.talk === true && Boolean(parsed.aiProvider) && Boolean(parsed.aiModel),
+          talkBySession: (() => {
+            const raw = parsed.talkBySession && typeof parsed.talkBySession === 'object' ? parsed.talkBySession : {};
+            const out = {};
+            let n = 0;
+            for (const key of Object.keys(raw)) {
+              if (!key || typeof raw[key] !== 'boolean') continue;
+              if (n >= 200) break;
+              out[key] = raw[key];
+              n += 1;
+            }
+            return out;
+          })(),
           cardW: typeof parsed.cardW === 'number' && parsed.cardW >= 180 && parsed.cardW <= 560 ? Math.round(parsed.cardW) : 0,
           cardH: typeof parsed.cardH === 'number' && parsed.cardH >= 56 && parsed.cardH <= 520 ? Math.round(parsed.cardH) : 0,
           cardLeft: typeof parsed.cardLeft === 'number' && Number.isFinite(parsed.cardLeft) ? Math.round(parsed.cardLeft) : null,
@@ -1677,6 +1691,10 @@ window.__ModuleLoader__.load({
         roam: '漫游',
         roamHint: '在屏幕范围内随机走动（提醒卡片出现时会停下）',
         talk: 'AI 播报',
+        talkAll: '全部会话',
+        follow: '跟随',
+        talkHereHint: '只对这个会话生效：点一下在 跟随 → 开 → 关 之间循环；「跟随」就是跟「全部会话」一致',
+        talkAllHint: '所有没有单独设过的会话都按这个来',
         model: '模型',
         none: '未选',
         loading: '正在读取模型列表…',
@@ -1713,6 +1731,10 @@ window.__ModuleLoader__.load({
         roam: 'Roam',
         roamHint: 'Wander around the screen (pauses while a reminder is up)',
         talk: 'AI recap',
+        talkAll: 'All sessions',
+        follow: 'follow',
+        talkHereHint: 'This session only: click to cycle follow → on → off; follow means whatever All sessions says',
+        talkAllHint: 'Applies to every session without its own setting',
         model: 'Model',
         none: 'none',
         loading: 'Loading models…',
@@ -1823,6 +1845,15 @@ window.__ModuleLoader__.load({
     function sameSession(a, b) {
       if (a == null || b == null || a === '' || b === '') return false;
       return bareId(a) === bareId(b);
+    }
+
+    /* 播报开关：全局一个，单个会话可以有自己的例外。
+       例外表里没有这个会话，就跟着全局走 */
+    function talkOnFor(prefs, sessionId) {
+      const key = sessionId == null ? '' : bareId(sessionId);
+      const map = prefs && prefs.talkBySession && typeof prefs.talkBySession === 'object' ? prefs.talkBySession : null;
+      if (key && map && typeof map[key] === 'boolean') return map[key];
+      return Boolean(prefs && prefs.talk === true);
     }
 
     /* newest first; returns a fresh object, never mutates the old one */
@@ -2317,6 +2348,13 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
 .jp-note-grip{position:absolute;left:0;right:0;bottom:-5px;height:10px;cursor:row-resize;touch-action:none}
 .jp-note-grip::after{content:'';position:absolute;left:50%;bottom:2px;width:22px;height:2px;margin-left:-11px;background:#c9a668;opacity:.5}
 .jp-note-grip:hover::after{opacity:1}
+.jp-note-imgs{display:flex;flex-wrap:wrap;gap:5px;align-items:center;flex:0 0 auto;padding:3px 0}
+.jp-note-img{position:relative;display:inline-flex}
+.jp-note-img-pic{display:block;width:44px;height:44px;object-fit:cover;border:2px solid #c9a668;background:#fffdf6;box-sizing:border-box}
+.jp-note-img-x{position:absolute;right:-6px;top:-6px;width:15px;height:15px;padding:0;border:2px solid #7a4a21;background:#e8c98f;color:#3a2418;font:inherit;font-size:11px;line-height:11px;cursor:pointer;box-shadow:1px 1px 0 rgba(24,34,14,.25)}
+.jp-note-img-x:hover{background:#f3dcae}
+.jp-note-img-count{font-size:.85em;color:#8a7a5a}
+.jp-note-imghint{flex:0 0 auto;font-size:.85em;color:#8a2f1c}
 .jp-note-text::placeholder{color:#a89878}
 .jp-note-actions{display:flex;gap:6px;flex:0 0 auto}
 .jp-note-btn{flex:1;padding:4px 6px;border:2px solid #7a4a21;background:#e8c98f;color:#3a2418;font:inherit;font-weight:600;cursor:pointer}
@@ -3640,10 +3678,13 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
            摘要卡片（recap）要 AI 播报，是主卡片；提醒卡片（alert：审批、卡住、回复完成）
            不用 AI；对话卡片（talk）是模型通过 junimo_emote 带 note 写的，要 AI。
            AI 播报关掉时摘要和对话都不出现，提醒照常。 */
-        const aiOn = Boolean(prefs.talk && prefs.aiProvider && prefs.aiModel);
         const alertDlg = state.dialog;
         const talkDlg = state.talkCard;
         const seatId = state.seatId || latestRecapSession(state.recaps);
+        /* 播报开关按会话算：全局 + 单会话例外 */
+        const seatKey = seatId ? bareId(seatId) : '';
+        const talkMap = prefs.talkBySession && typeof prefs.talkBySession === 'object' ? prefs.talkBySession : {};
+        const aiOn = Boolean(talkOnFor(prefs, seatId) && prefs.aiProvider && prefs.aiModel);
         const seatBag = seatId && state.recaps ? state.recaps[seatId] : null;
         const seatRecap = recapEntry(state.recaps, seatId, seatBag ? seatBag.index : 0);
         const dlg =
@@ -4679,12 +4720,49 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                       h('span', null, copy.roam),
                       h('span', { className: 'jp-menu-value' }, prefs.roam ? copy.on : copy.off),
                     ),
+                seatKey
+                  ? h(
+                      'button',
+                      {
+                        type: 'button',
+                        role: 'menuitemcheckbox',
+                        'aria-checked':
+                          typeof talkMap[seatKey] === 'boolean' ? (talkMap[seatKey] ? 'true' : 'false') : 'mixed',
+                        title: copy.talkHereHint,
+                        onClick: () => {
+                          const map = Object.assign({}, talkMap);
+                          const own = typeof map[seatKey] === 'boolean' ? map[seatKey] : null;
+                          /* 跟随 → 开 → 关 → 跟随 */
+                          if (own === null) {
+                            if (!prefs.aiProvider || !prefs.aiModel) {
+                              setPickerIntent('talk');
+                              setPickerOpen(true);
+                              return;
+                            }
+                            map[seatKey] = true;
+                          } else if (own === true) {
+                            map[seatKey] = false;
+                          } else {
+                            delete map[seatKey];
+                          }
+                          patchPrefs({ talkBySession: map });
+                        },
+                      },
+                      h('span', null, copy.talk),
+                      h(
+                        'span',
+                        { className: 'jp-menu-value' },
+                        typeof talkMap[seatKey] === 'boolean' ? (talkMap[seatKey] ? copy.on : copy.off) : copy.follow,
+                      ),
+                    )
+                  : null,
                 h(
                   'button',
                   {
                     type: 'button',
                     role: 'menuitemcheckbox',
                     'aria-checked': prefs.talk ? 'true' : 'false',
+                    title: copy.talkAllHint,
                     onClick: () => {
                       if (prefs.talk) {
                         patchPrefs({ talk: false });
@@ -4700,10 +4778,10 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                       setPickerOpen(true);
                     },
                   },
-                  h('span', null, copy.talk),
+                  h('span', null, copy.talkAll),
                   h('span', { className: 'jp-menu-value' }, prefs.talk ? copy.on : copy.off),
                 ),
-                prefs.talk && recapStatus()
+                aiOn && recapStatus()
                   ? h(
                       'div',
                       {
@@ -4924,11 +5002,18 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                             'jp-picker-item' +
                             (item.provider === prefs.aiProvider && item.model === prefs.aiModel ? ' jp-picker-active' : ''),
                           onClick: () => {
-                            patchPrefs(
-                              pickerIntent === 'talk'
-                                ? { aiProvider: item.provider, aiModel: item.model, talk: true }
-                                : { aiProvider: item.provider, aiModel: item.model },
-                            );
+                            if (pickerIntent === 'talk') {
+                              const nextMap = Object.assign({}, talkMap);
+                              if (seatKey) delete nextMap[seatKey];
+                              patchPrefs({
+                                aiProvider: item.provider,
+                                aiModel: item.model,
+                                talk: true,
+                                talkBySession: nextMap,
+                              });
+                            } else {
+                              patchPrefs({ aiProvider: item.provider, aiModel: item.model });
+                            }
                             setPickerOpen(false);
                             setMenuOpen(false);
                           },
@@ -4985,8 +5070,12 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
     const NOTE_MIN_W = 260;
     const NOTE_MIN_H = 280;
 
+    /* 便签里能粘的图片：最多几张、单张多大（原图存本地，不压缩） */
+    const NOTE_MAX_IMAGES = 4;
+    const NOTE_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+
     function loadNote() {
-      const base = { text: '', todos: [], notes: [], updatedAt: 0, layout: Object.assign({}, NOTE_DEFAULT), collapsed: Object.assign({}, NOTE_COLLAPSED) };
+      const base = { text: '', todos: [], notes: [], images: [], updatedAt: 0, layout: Object.assign({}, NOTE_DEFAULT), collapsed: Object.assign({}, NOTE_COLLAPSED) };
       try {
         const raw = window.localStorage.getItem(NOTE_KEY);
         if (!raw) return base;
@@ -5006,6 +5095,17 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
                 }))
             : [],
           notes: Array.isArray(parsed.notes) ? parsed.notes.filter((item) => typeof item === 'string') : [],
+          images: Array.isArray(parsed.images)
+            ? parsed.images
+                .filter((item) => item && typeof item.data === 'string' && /^data:image\//.test(item.data))
+                .slice(0, NOTE_MAX_IMAGES)
+                .map((item, index) => ({
+                  id: typeof item.id === 'string' && item.id ? item.id : 'i' + index,
+                  name: typeof item.name === 'string' ? item.name : '',
+                  data: item.data,
+                  bytes: typeof item.bytes === 'number' && Number.isFinite(item.bytes) ? item.bytes : 0,
+                }))
+            : [],
           updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0,
           collapsed: (() => {
             const raw = parsed.collapsed && typeof parsed.collapsed === 'object' ? parsed.collapsed : {};
@@ -5046,8 +5146,10 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
     function saveNote(note) {
       try {
         window.localStorage.setItem(NOTE_KEY, JSON.stringify(note));
+        return true;
       } catch (error) {
         /* quota or private mode: the note still works for this session */
+        return false;
       }
     }
 
@@ -5140,7 +5242,16 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         .map((entry) => entry.row);
     }
 
-    function organizeNote(text, provider, model) {
+    /* data:image/png;base64,xxx → { mediaType, data } */
+    function splitDataUrl(value) {
+      const text = String(value || '');
+      const at = text.indexOf(',');
+      const head = at > 0 ? text.slice(0, at) : '';
+      const match = /^data:([^;,]+)/.exec(head);
+      return { mediaType: match ? match[1] : '', data: at > 0 ? text.slice(at + 1) : '' };
+    }
+
+    function organizeNote(text, provider, model, images) {
       if (typeof fetch !== 'function') return Promise.resolve({ ok: false, reason: 'no-fetch', todos: [], notes: [] });
       const controller = typeof AbortController === 'function' ? new AbortController() : null;
       let aborted = false;
@@ -5159,6 +5270,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
             text,
             provider,
             model,
+            images: Array.isArray(images) ? images : [],
             now: new Date().toISOString(),
             local: localStamp(),
             tomorrow: localStamp(new Date(Date.now() + 86400000)),
@@ -5315,6 +5427,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
       const [draftAllDay, setDraftAllDay] = React.useState(false);
       const [itemMenu, setItemMenu] = React.useState(null);
       const [copied, setCopied] = React.useState('');
+      const [imageHint, setImageHint] = React.useState('');
       const [confirming, setConfirming] = React.useState('');
       const confirmTimer = React.useRef(0);
       const panelRef = React.useRef(null);
@@ -5340,6 +5453,105 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
           noteRef.current = next;
           return next;
         });
+      };
+
+      /* 图片：粘进来就原样存（data URL，不压缩）；删掉的时候把数据一起删掉，不占地方 */
+      const addImages = (files) => {
+        const list = Array.isArray(files) ? files.filter(Boolean) : [];
+        if (!list.length) return;
+        const room = NOTE_MAX_IMAGES - (noteRef.current.images || []).length;
+        if (room <= 0) {
+          setImageHint('最多放 ' + NOTE_MAX_IMAGES + ' 张图片，先删掉一张再粘');
+          return;
+        }
+        const take = list.slice(0, room);
+        const slots = new Array(take.length);
+        let left = take.length;
+        const commit = () => {
+          const added = slots.filter(Boolean);
+          if (!added.length) {
+            setImageHint('');
+            return;
+          }
+          const next = Object.assign({}, noteRef.current, {
+            images: (noteRef.current.images || []).concat(added),
+          });
+          noteRef.current = next;
+          setNote(next);
+          /* 原图可能很大，本地存不下就只留内存里这一份（这次仍能整理） */
+          const saved = saveNote(next);
+          const dropped = list.length - take.length;
+          setImageHint(
+            dropped > 0
+              ? '最多放 ' + NOTE_MAX_IMAGES + ' 张图片，多出来的没收'
+              : saved
+                ? ''
+                : '图片太大，存不进浏览器本地，关掉便签就没了',
+          );
+        };
+        take.forEach((file, index) => {
+          const type = String((file && file.type) || '');
+          if (NOTE_IMAGE_TYPES.indexOf(type) < 0) {
+            left -= 1;
+            if (left === 0) commit();
+            return;
+          }
+          try {
+            const reader = new window.FileReader();
+            reader.onload = () => {
+              const url = String(reader.result || '');
+              if (/^data:image\//.test(url)) {
+                slots[index] = {
+                  id: 'i' + Date.now() + '-' + index + '-' + Math.random().toString(36).slice(2, 6),
+                  name: String((file && file.name) || ''),
+                  data: url,
+                  bytes: Number(file && file.size) || 0,
+                };
+              }
+              left -= 1;
+              if (left === 0) commit();
+            };
+            reader.onerror = () => {
+              left -= 1;
+              if (left === 0) commit();
+            };
+            reader.readAsDataURL(file);
+          } catch (error) {
+            left -= 1;
+            if (left === 0) commit();
+          }
+        });
+      };
+
+      const removeImage = (id) => {
+        const next = Object.assign({}, noteRef.current, {
+          images: (noteRef.current.images || []).filter((item) => item.id !== id),
+        });
+        noteRef.current = next;
+        setNote(next);
+        setImageHint(saveNote(next) ? '' : '存不进浏览器本地，刷新就没了');
+      };
+
+      /* 粘贴：剪贴板里有图片就收下（纯文字照常粘） */
+      const onPasteImages = (event) => {
+        const data = event && event.clipboardData;
+        if (!data) return;
+        const files = [];
+        const items = data.items ? Array.prototype.slice.call(data.items) : [];
+        items.forEach((item) => {
+          if (!item || item.kind !== 'file') return;
+          if (!/^image\//.test(String(item.type || ''))) return;
+          const file = typeof item.getAsFile === 'function' ? item.getAsFile() : null;
+          if (file) files.push(file);
+        });
+        if (!files.length && data.files && data.files.length) {
+          Array.prototype.slice.call(data.files).forEach((file) => {
+            if (file && /^image\//.test(String(file.type || ''))) files.push(file);
+          });
+        }
+        if (!files.length) return;
+        if (typeof event.preventDefault === 'function') event.preventDefault();
+        addImages(files);
       };
 
       /* 位置只记「钉住哪条边 + 那条边的坐标」。
@@ -5681,7 +5893,13 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
 
       const run = () => {
         const text = note.text.trim();
-        if (!text || busy) return;
+        const images = (note.images || [])
+          .map((item) => {
+            const parts = splitDataUrl(item.data);
+            return { mediaType: parts.mediaType, data: parts.data, name: item.name || '' };
+          })
+          .filter((item) => item.mediaType && item.data);
+        if ((!text && !images.length) || busy) return;
         /* 每次都现读：从「去选模型」里刚选完，回来点整理要能立刻用上 */
         const picked = loadPrefs();
         if (!picked.aiProvider || !picked.aiModel) {
@@ -5692,16 +5910,25 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         setBusy(true);
         setError('');
         setNeedModel(false);
-        organizeNote(text, picked.aiProvider, picked.aiModel).then((result) => {
+        organizeNote(text, picked.aiProvider, picked.aiModel, images).then((result) => {
           setBusy(false);
           if (!result || !result.ok) {
             const reason = (result && result.reason) || 'error';
+            const tail = result && result.message ? String(result.message).slice(0, 60) : '';
             setError(
               reason === 'no-model'
                 ? '没有可用的模型'
                 : reason === 'timeout'
                   ? '模型超时了，换个小一点的模型试试'
-                  : '整理失败：' + reason + (result && result.message ? ' · ' + String(result.message).slice(0, 60) : ''),
+                  : reason === 'no-vision'
+                    ? '这个模型看不了图片：换一个能识图的模型，或者先把图片删掉'
+                    : reason === 'no-attachments'
+                      ? '这个版本的 DSH 还不能把图片发给模型，先把图片删掉吧'
+                      : reason === 'too-big'
+                        ? '图片太大了，换一张小一点的'
+                        : reason === 'bad-image'
+                          ? '图片读不出来' + (tail ? '：' + tail : '')
+                          : '整理失败：' + reason + (tail ? ' · ' + tail : ''),
             );
             return;
           }
@@ -5985,11 +6212,45 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
             value: note.text,
             spellCheck: false,
             style: { height: (layout.text == null ? NOTE_DEFAULT.text : layout.text) + 'px' },
-            placeholder: '随手记：待办、想法、今天的事…写完点「一键整理」',
+            placeholder: '随手记：待办、想法、今天的事…写完点「一键整理」（也能直接粘贴图片）',
             onChange: (e) => update({ text: e.target.value }),
+            onPaste: onPasteImages,
           }),
           h('div', { className: 'jp-note-grip', onPointerDown: startTextResize, title: '拖动调整输入框高度' }),
         ),
+        panelCollapsed || !(note.images || []).length
+          ? null
+          : h(
+              'div',
+              { className: 'jp-note-imgs' },
+              (note.images || []).map((img) =>
+                h(
+                  'span',
+                  { key: img.id, className: 'jp-note-img' },
+                  h('img', {
+                    className: 'jp-note-img-pic',
+                    src: img.data,
+                    alt: img.name || '图片',
+                    title: img.name || '图片',
+                  }),
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'jp-note-img-x',
+                      'aria-label': '删除图片',
+                      title: '删除这张图片',
+                      onClick: () => removeImage(img.id),
+                    },
+                    '×',
+                  ),
+                ),
+              ),
+              h('span', { className: 'jp-note-img-count' }, (note.images || []).length + '/' + NOTE_MAX_IMAGES),
+            ),
+        imageHint
+          ? h('div', { className: 'jp-note-imghint' }, imageHint)
+          : null,
         panelCollapsed ? null : h(
           'div',
           { className: 'jp-note-actions' },
@@ -6393,7 +6654,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         const args = lastSummaryArgs;
         if (!args) return false;
         const prefsNow = store.get().prefs;
-        if (!prefsNow.talk || !prefsNow.aiProvider || !prefsNow.aiModel) return false;
+        if (!talkOnFor(prefsNow, args.sessionId) || !prefsNow.aiProvider || !prefsNow.aiModel) return false;
         runRecap(args.sessionId, args.title, prefsNow.aiProvider, prefsNow.aiModel);
         return true;
       };
@@ -6470,7 +6731,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
             /* 三个条件缺一不可：开关打开、provider 和 model 都选了。
                少任何一个都不发请求，避免"关了播报却还在烧 token" */
             const prefsNow = store.get().prefs;
-            if (prefsNow.talk && prefsNow.aiProvider && prefsNow.aiModel) {
+            if (talkOnFor(prefsNow, payload && payload.id) && prefsNow.aiProvider && prefsNow.aiModel) {
               runRecap(payload && payload.id, payload && payload.title, prefsNow.aiProvider, prefsNow.aiModel);
             }
           }

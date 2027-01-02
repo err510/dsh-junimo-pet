@@ -83,7 +83,8 @@ function sendJson(res, status, payload) {
   }
 }
 
-function readJson(req) {
+function readJson(req, limit) {
+  const max = typeof limit === 'number' && limit > 0 ? limit : 200_000;
   return new Promise((resolve) => {
     if (!req || typeof req.on !== 'function') {
       resolve({});
@@ -98,8 +99,8 @@ function readJson(req) {
     };
     req.on('data', (chunk) => {
       raw += chunk;
-      if (raw.length > 200_000) {
-        raw = raw.slice(0, 200_000);
+      if (raw.length > max) {
+        raw = raw.slice(0, max);
         try {
           req.destroy();
         } catch (error) {
@@ -457,7 +458,16 @@ async function quietEffort(llm, provider, model) {
   }
 }
 
-async function complete(ctx, { provider, model, system, prompt, maxTokens, timeoutMs }) {
+/* 文字块后面跟上图片块（DSH 的附件引用），模型自己决定怎么读 */
+function contentWithImages(prompt, images) {
+  const content = [{ type: 'text', text: prompt }];
+  for (const ref of Array.isArray(images) ? images : []) {
+    if (ref && typeof ref === 'object') content.push({ type: 'image', attachment: ref });
+  }
+  return content;
+}
+
+async function complete(ctx, { provider, model, system, prompt, maxTokens, timeoutMs, images }) {
   const llm = typeof ctx.get === 'function' ? ctx.get('llm') : null;
   if (!llm || typeof llm.stream !== 'function') throw new Error('llm service unavailable');
   if (!provider || !model) throw new Error('no model chosen for the pet');
@@ -472,7 +482,7 @@ async function complete(ctx, { provider, model, system, prompt, maxTokens, timeo
       provider: route.provider,
       model: route.model,
       system,
-      messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
+      messages: [{ role: 'user', content: contentWithImages(prompt, images) }],
       temperature: 0.3,
       maxTokens: maxTokens || 260,
       purpose: 'junimo-pet',
@@ -1018,7 +1028,63 @@ export function createJunimoHost(ctx, config) {
   };
 
   /* one model call: free-form text in, todos + notes out */
-  const organize = async (route, text, when) => {
+  /* 便签里粘的图片：浏览器传上来的是 base64，模型要的是 DSH 的附件引用。
+     先看模型认不认图，再交给 attachments 服务存成附件；旧版 DSH 没有这个服务就说清楚。 */
+  const ORGANIZE_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+  const MAX_ORGANIZE_IMAGES = 4;
+  const MAX_ORGANIZE_IMAGE_BYTES = 8 * 1024 * 1024;
+  const prepareImages = async (provider, model, raw) => {
+    const list = (Array.isArray(raw) ? raw : []).slice(0, MAX_ORGANIZE_IMAGES);
+    if (!list.length) return { ok: true, refs: [] };
+    let info = null;
+    try {
+      const llm = typeof ctx.get === 'function' ? ctx.get('llm') : null;
+      if (llm && typeof llm.resolveModelInfo === 'function') info = await llm.resolveModelInfo(provider, model);
+    } catch (error) {
+      info = null;
+    }
+    const modalities = info && Array.isArray(info.inputModalities) ? info.inputModalities : null;
+    if (modalities && modalities.indexOf('image') < 0) {
+      return { ok: false, reason: 'no-vision', message: '这个模型看不了图片' };
+    }
+    const attachments = typeof ctx.get === 'function' ? ctx.get('attachments') : null;
+    if (!attachments || typeof attachments.saveImage !== 'function') {
+      return { ok: false, reason: 'no-attachments', message: '这个版本的 DSH 还不能把图片发给模型' };
+    }
+    const refs = [];
+    let total = 0;
+    for (const item of list) {
+      const mediaType = String((item && item.mediaType) || '');
+      const data = String((item && item.data) || '');
+      if (ORGANIZE_IMAGE_TYPES.indexOf(mediaType) < 0 || !data) {
+        return { ok: false, reason: 'bad-image', message: '图片格式不支持（PNG / JPEG / WebP / GIF）' };
+      }
+      let bytes;
+      try {
+        bytes = Buffer.from(data, 'base64');
+      } catch (error) {
+        bytes = null;
+      }
+      if (!bytes || !bytes.length) return { ok: false, reason: 'bad-image', message: '图片是空的' };
+      total += bytes.length;
+      if (bytes.length > MAX_ORGANIZE_IMAGE_BYTES || total > MAX_ORGANIZE_IMAGE_BYTES * 2) {
+        return { ok: false, reason: 'too-big', message: '图片太大了' };
+      }
+      try {
+        const ref = await attachments.saveImage({
+          data: new Uint8Array(bytes),
+          mediaType,
+          name: String((item && item.name) || '') || undefined,
+        });
+        refs.push(ref);
+      } catch (error) {
+        return { ok: false, reason: 'bad-image', message: String((error && error.message) || error) };
+      }
+    }
+    return { ok: true, refs };
+  };
+
+  const organize = async (route, text, when, images) => {
     const stamp = when || {};
     const nowIso = typeof stamp.nowIso === 'string' && stamp.nowIso ? stamp.nowIso : new Date().toISOString();
     const local = typeof stamp.local === 'string' && stamp.local ? stamp.local : localStampOf(new Date(nowIso));
@@ -1033,10 +1099,16 @@ export function createJunimoHost(ctx, config) {
         '明天：' + tomorrow.slice(0, 10),
         '',
         '便签内容：',
-        text,
-        '',
-        '请按要求输出 JSON。',
-      ].join('\n'),
+        text && text.trim() ? text : '（只有图片，没有文字）',
+      ]
+        .concat(
+          Array.isArray(images) && images.length
+            ? ['', '便签里还附了 ' + images.length + ' 张图片，请把图片里的待办和事情也一起整理进来。']
+            : [],
+        )
+        .concat(['', '请按要求输出 JSON。'])
+        .join('\n'),
+      images,
       maxTokens: 700,
       timeoutMs: 120_000,
     });
@@ -1078,18 +1150,24 @@ export function createJunimoHost(ctx, config) {
         return sendJson(res, 200, result);
       }
       if (method === 'POST' && (tail === '/organize' || tail === '/organize/')) {
-        const body = await readJson(req);
+        /* 图片是 base64，body 比平时大得多，单独放宽读取上限 */
+        const body = await readJson(req, 40_000_000);
         const text = typeof body.text === 'string' ? body.text : '';
-        if (!text.trim()) return sendJson(res, 200, { ok: false, reason: 'empty', todos: [], notes: [] });
+        const rawImages = Array.isArray(body.images) ? body.images : [];
+        if (!text.trim() && !rawImages.length) return sendJson(res, 200, { ok: false, reason: 'empty', todos: [], notes: [] });
         const provider = typeof body.provider === 'string' ? body.provider : '';
         const model = typeof body.model === 'string' ? body.model : '';
         if (!provider || !model) return sendJson(res, 200, { ok: false, reason: 'no-model', todos: [], notes: [] });
         try {
+          const prepared = await prepareImages(provider, model, rawImages);
+          if (!prepared.ok) {
+            return sendJson(res, 200, { ok: false, reason: prepared.reason, message: prepared.message || '', todos: [], notes: [] });
+          }
           const result = await organize({ provider, model }, clip(text, 4000), {
             nowIso: typeof body.now === 'string' ? body.now : '',
             local: typeof body.local === 'string' ? body.local : '',
             tomorrow: typeof body.tomorrow === 'string' ? body.tomorrow : '',
-          });
+          }, prepared.refs);
           return sendJson(res, 200, result);
         } catch (error) {
           return sendJson(res, 200, { ok: false, reason: 'error', message: String((error && error.message) || error), todos: [], notes: [] });

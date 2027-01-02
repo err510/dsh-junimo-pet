@@ -1301,7 +1301,7 @@ await flush();
 
   await openMenu();
   if (prefsNow().talk) {
-    await click(menuBtn('AI 播报'));
+    await click(menuBtn('全部会话'));
     await flush(80);
   }
   check(prefsNow().talk !== true, '19 起点：播报是关的');
@@ -1316,15 +1316,15 @@ await flush();
   check(prefsNow().talk !== true, '选模型不会顺手打开 AI 播报', JSON.stringify(prefsNow()));
   check(prefsNow().aiModel === 'm1', '模型已切换', String(prefsNow().aiModel));
 
-  /* 播报那一行：已经有模型就直接开，不再弹选择器 */
+  /* 「全部会话」那一行：已经有模型就直接开，不再弹选择器 */
   await openMenu();
-  await click(menuBtn('AI 播报'));
+  await click(menuBtn('全部会话'));
   await flush(120);
   check(prefsNow().talk === true, '点播报直接打开', JSON.stringify(prefsNow()));
   check(!document.querySelector('.jp-picker'), '没有弹选择器');
 
   await openMenu();
-  await click(menuBtn('AI 播报'));
+  await click(menuBtn('全部会话'));
   await flush(80);
   check(prefsNow().talk !== true, '再点一次关掉播报');
 
@@ -3146,6 +3146,209 @@ await flush();
   check(Boolean(bag && bag.list && bag.list.length), '38 摘要落到那个会话上', JSON.stringify(bag));
   check(bag && bag.list[0].line === '宿主摘要', '38 存的是这次返回的摘要', bag && bag.list[0] && bag.list[0].line);
   globalThis.fetch = realFetch;
+}
+
+/* 39 AI 播报分会话：全局一个开关，单个会话可以有自己的例外 */
+{
+  const T = win.__junimoTestHooks;
+  const realFetch = globalThis.fetch;
+  const summaryFor = [];
+  let phase = 'running';
+  globalThis.fetch = (url, init) => {
+    const target = String(url);
+    if (target.indexOf('/status') >= 0) {
+      return Promise.resolve({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            ok: true,
+            at: Date.now(),
+            sessions: [
+              { id: 'sess-a', title: '会话A', running: phase === 'running', pending: null, at: Date.now() },
+              { id: 'sess-b', title: '会话B', running: phase === 'running', pending: null, at: Date.now() },
+            ],
+          }),
+      });
+    }
+    if (target.indexOf('/summary') >= 0) {
+      const body = init && init.body ? JSON.parse(init.body) : {};
+      summaryFor.push(String(body.sessionId));
+      return Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve({ ok: true, line: '摘要', points: [], title: '会话' }),
+      });
+    }
+    return realFetch(url, init);
+  };
+
+  const settle = async (prefs) => {
+    T.put({
+      prefs: Object.assign({}, T.peek().prefs, { aiProvider: 'p', aiModel: 'm' }, prefs),
+      seatId: 'sess-a',
+      recaps: {},
+      dialog: null,
+      pinnedUntil: Date.now() + 60_000,
+      dismissedAt: 0,
+      closedAt: 0,
+      recapError: null,
+      traceAskAt: 0,
+    });
+    phase = 'running';
+    await flush(2000);
+    phase = 'idle';
+    await flush(3600);
+  };
+
+  /* 全局开、A 单独关掉 → 只有 B 去要摘要 */
+  summaryFor.length = 0;
+  await settle({ talk: true, talkBySession: { 'sess-a': false } });
+  check(summaryFor.indexOf('sess-a') < 0, '39 本会话关掉就不发摘要请求', JSON.stringify(summaryFor));
+  check(summaryFor.indexOf('sess-b') >= 0, '39 别的会话照旧播报', JSON.stringify(summaryFor));
+
+  /* 全局关、B 单独打开 → 只有 B 去要摘要 */
+  summaryFor.length = 0;
+  await settle({ talk: false, talkBySession: { 'sess-b': true } });
+  check(summaryFor.indexOf('sess-b') >= 0, '39 全局关着也能单独给某个会话打开', JSON.stringify(summaryFor));
+  check(summaryFor.indexOf('sess-a') < 0, '39 没单独开的会话仍然不播报', JSON.stringify(summaryFor));
+
+  /* 菜单里那一行：跟随 → 开 → 关 → 跟随 */
+  const prefsNow = () => JSON.parse(win.localStorage.getItem('dsh-junimo-pet:v1') || '{}');
+  const openMenu = async () => {
+    if (document.querySelector('.jp-menu')) return;
+    await act(async () => {
+      document.querySelector('.jp-pet').dispatchEvent(
+        new win.MouseEvent('contextmenu', { bubbles: true, clientX: 400, clientY: 300 }),
+      );
+    });
+    await flush(80);
+  };
+  const row = (label) =>
+    [...document.querySelectorAll('.jp-menu button')].find((b) => b.textContent.trim().startsWith(label));
+  T.put({ prefs: Object.assign({}, T.peek().prefs, { talk: true, talkBySession: {} }), seatId: 'sess-a' });
+  await flush(60);
+  await openMenu();
+  const here = row('AI 播报');
+  check(Boolean(here) && here.textContent.includes('跟随'), '39 例外表为空时显示「跟随」', here && here.textContent);
+  check(Boolean(row('全部会话')), '39 菜单里有「全部会话」这一行');
+  if (here) await click(row('AI 播报'));
+  await flush(60);
+  check(prefsNow().talkBySession && prefsNow().talkBySession['sess-a'] === true, '39 点一下 → 本会话开', JSON.stringify(prefsNow().talkBySession));
+  await openMenu();
+  if (row('AI 播报')) await click(row('AI 播报'));
+  await flush(60);
+  check(prefsNow().talkBySession && prefsNow().talkBySession['sess-a'] === false, '39 再点一下 → 本会话关', JSON.stringify(prefsNow().talkBySession));
+  await openMenu();
+  if (row('AI 播报')) await click(row('AI 播报'));
+  await flush(60);
+  check(!prefsNow().talkBySession || !('sess-a' in prefsNow().talkBySession), '39 第三次点回「跟随」，例外删掉', JSON.stringify(prefsNow().talkBySession));
+  check(prefsNow().talk === true, '39 点本会话那一行不动全局开关', JSON.stringify(prefsNow()));
+  globalThis.fetch = realFetch;
+}
+
+/* 40 便签粘贴图片：原图存本地、可删、整理时一起交给模型 */
+{
+  const T = win.__junimoTestHooks;
+  /* 保证便签开着、有模型 */
+  if (!document.querySelector('.jp-note')) {
+    if (!document.querySelector('.jp-menu')) {
+      await act(async () => {
+        document.querySelector('.jp-pet').dispatchEvent(
+          new win.MouseEvent('contextmenu', { bubbles: true, clientX: 400, clientY: 300 }),
+        );
+      });
+      await flush(80);
+    }
+    await click(byText('button', '便签'));
+    await flush(150);
+  }
+  const prefsWithModel = Object.assign({}, JSON.parse(win.localStorage.getItem('dsh-junimo-pet:v1') || '{}'), {
+    aiProvider: 'p',
+    aiModel: 'm1',
+  });
+  win.localStorage.setItem('dsh-junimo-pet:v1', JSON.stringify(prefsWithModel));
+  T.put({ prefs: Object.assign({}, T.peek().prefs, { aiProvider: 'p', aiModel: 'm1' }) });
+
+  const noteStored = () => JSON.parse(win.localStorage.getItem('dsh-junimo-pet:note:v1') || '{}');
+  const setNoteText = async (text) => {
+    const box = document.querySelector('.jp-note-text');
+    const setter = Object.getOwnPropertyDescriptor(win.HTMLTextAreaElement.prototype, 'value').set;
+    await act(async () => {
+      setter.call(box, text);
+      box.dispatchEvent(new win.Event('input', { bubbles: true }));
+    });
+    await flush(60);
+  };
+  const pasteImage = async (name, count) => {
+    const files = [];
+    for (let i = 0; i < (count || 1); i += 1) {
+      files.push(new win.File([new win.Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, i])], name || 'shot.png', { type: 'image/png' }));
+    }
+    const box = document.querySelector('.jp-note-text');
+    const evt = new win.Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(evt, 'clipboardData', {
+      value: {
+        items: files.map((file) => ({ kind: 'file', type: 'image/png', getAsFile: () => file })),
+        files,
+      },
+    });
+    await act(async () => {
+      box.dispatchEvent(evt);
+    });
+    await flush(200);
+  };
+
+  /* 先清空，免得前面用例留下的文字干扰 */
+  win.localStorage.setItem(
+    'dsh-junimo-pet:note:v1',
+    JSON.stringify(Object.assign({}, noteStored(), { text: '', images: [] })),
+  );
+  await setNoteText('');
+
+  await pasteImage('shot.png', 1);
+  const thumbs = document.querySelectorAll('.jp-note-img');
+  check(thumbs.length === 1, '40 粘一张图就出现一张缩略图', String(thumbs.length));
+  const stored = noteStored();
+  check(
+    Boolean(stored.images && stored.images.length === 1 && /^data:image\/png;base64,/.test(stored.images[0].data)),
+    '40 原图（data URL）存进了 localStorage',
+    JSON.stringify((stored.images || []).map((i) => String(i.data).slice(0, 30))),
+  );
+  check(stored.images && stored.images[0].name === 'shot.png', '40 记住了原文件名', JSON.stringify(stored.images && stored.images[0].name));
+
+  /* 整理：只有图片没有文字也要能发出去，图片跟着走 */
+  const organizeCalls = () => calls.filter((c) => c.url.endsWith('/organize'));
+  const beforeRun = organizeCalls().length;
+  await click(byText('button', '一键整理'));
+  await flush(200);
+  const lastCall = organizeCalls()[organizeCalls().length - 1];
+  check(organizeCalls().length === beforeRun + 1, '40 只有图片也能整理', String(organizeCalls().length - beforeRun));
+  check(
+    Boolean(lastCall && lastCall.body && Array.isArray(lastCall.body.images) && lastCall.body.images.length === 1),
+    '40 整理请求带上了图片',
+    lastCall ? JSON.stringify(Object.keys(lastCall.body || {})) : 'none',
+  );
+  check(
+    Boolean(lastCall && lastCall.body.images[0].mediaType === 'image/png' && !/^data:/.test(lastCall.body.images[0].data)),
+    '40 图片去掉了 data: 前缀只留 base64',
+    lastCall ? String(lastCall.body.images[0].data).slice(0, 30) : 'none',
+  );
+
+  /* 删掉图片：缩略图没了，本地存的那份也一起清掉 */
+  const x = document.querySelector('.jp-note-img-x');
+  check(Boolean(x), '40 缩略图上有删除按钮');
+  if (x) await click(x);
+  await flush(120);
+  check(document.querySelectorAll('.jp-note-img').length === 0, '40 删掉后缩略图消失');
+  check(!(noteStored().images || []).length, '40 删掉后本地存储里的图片也没了', JSON.stringify(noteStored().images));
+
+  /* 一次粘 5 张：最多留 4 张 */
+  await pasteImage('many.png', 5);
+  check(document.querySelectorAll('.jp-note-img').length === 4, '40 最多留 4 张图片', String(document.querySelectorAll('.jp-note-img').length));
+  const hint = document.querySelector('.jp-note-imghint');
+  check(Boolean(hint), '40 超出的图片给出提示', hint ? hint.textContent : 'none');
+
+  /* 复原 */
+  win.localStorage.setItem('dsh-junimo-pet:note:v1', JSON.stringify(Object.assign({}, noteStored(), { images: [] })));
 }
 
 const failed = results.filter((r) => !r.ok);

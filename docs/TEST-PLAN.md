@@ -3,10 +3,10 @@
 对应版本 **2.6.5**。这份文档回答三件事：**测了什么**、**怎么分层**、**哪些只能靠真机手测**。
 
 ```bash
-node test/note-ui.mjs          # 505 项（需 jsdom）
+node test/note-ui.mjs          # 526 项（需 jsdom）
 node test/nudge-timeline.mjs   # 33 项
 node test/feed-status.mjs      # 41 项
-node test/organize.mjs         # 36 项
+node test/organize.mjs         # 50 项
 node test/emote-tool.mjs       # 11 项
 node test/summary-effort.mjs   # 12 项
 node test/excerpt-budget.mjs   # 21 项
@@ -34,7 +34,7 @@ node test/excerpt-budget.mjs   # 21 项
 
 ### 3. 客户端层 —— jsdom 里挂真组件
 
-`note-ui.mjs`（505 项，最大的一份）、`nudge-timeline.mjs`。
+`note-ui.mjs`（526 项，最大的一份）、`nudge-timeline.mjs`。
 
 - `note-ui.mjs`：用 jsdom + react-dom 把**真实的 `client.js`** 加载进来、挂到 DOM 上，然后用真实的 `dispatchEvent` 点按钮、拖鼠标、敲回车。断言落在 DOM 结构和 `localStorage` 上。
 - `nudge-timeline.mjs`：用同步假时钟驱动 `client.js`，把「90 秒」「4 分钟」压到毫秒级。测的是提醒时机这类**跟时间有关**的逻辑。
@@ -65,7 +65,9 @@ node test/excerpt-budget.mjs   # 21 项
 | 请求可手动停止 / 重试 | `note-ui` #19、#31 |
 | 只复制摘要不折叠卡片 | `note-ui` #20 |
 | 摘要记忆：同一会话往回翻 | `note-ui` #22 |
+| 按会话开关播报（全局 + 单会话例外） | `note-ui` #39 |
 | 摘录预算 + 脱敏不误伤 | `excerpt-budget` |
+| 便签粘贴图片、删图清存储、图片交给模型 | `note-ui` #40、`organize` #5–8 |
 
 ### 布局与拖拽
 

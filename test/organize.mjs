@@ -21,6 +21,7 @@ const makeCtx = (reply, options) => {
         return {
           listProviders: () => Promise.resolve(['fake']),
           listModels: () => Promise.resolve(['fake-model']),
+          resolveModelInfo: opts.resolveModelInfo || undefined,
           stream: (request) => {
             captured.prompts.push(request);
             return (async function* () {
@@ -32,6 +33,7 @@ const makeCtx = (reply, options) => {
           },
         };
       }
+      if (name === 'attachments') return opts.attachments || undefined;
       if (name === 'webServer') return undefined;
       return undefined;
     },
@@ -304,6 +306,87 @@ const NOTE = '下午四点开会\n检查数据有没有脱敏\n开发新功能\n
   const { captured } = makeCtx(JSON.stringify(many));
   const data = await post(captured.handler, { text: 'x', provider: 'fake', model: 'fake-model' });
   check(data.ok === true && data.todos.length === 30, '最多 30 条', String(data.todos.length));
+}
+
+/* 5. 便签贴图：图片存成 DSH 附件，再作为图片块发给模型 */
+{
+  const saved = [];
+  const { captured } = makeCtx('{"todos":[{"text":"报销单","due":null}],"notes":[]}', {
+    resolveModelInfo: async () => ({ inputModalities: ['text', 'image'] }),
+    attachments: {
+      saveImage: async (input) => {
+        saved.push(input);
+        return { attachmentId: 'att-' + saved.length, mediaType: input.mediaType, bytes: input.data.length, width: 10, height: 10 };
+      },
+    },
+  });
+  const data = await post(captured.handler, {
+    text: '',
+    provider: 'fake',
+    model: 'fake-model',
+    images: [{ mediaType: 'image/png', data: Buffer.from([137, 80, 78, 71]).toString('base64'), name: 'shot.png' }],
+  });
+  check(data.ok === true, '5 只有图片也能整理', JSON.stringify(data));
+  check(saved.length === 1 && saved[0].mediaType === 'image/png', '图片交给 attachments 存成附件', JSON.stringify(saved.length));
+  check(saved.length === 1 && saved[0].data instanceof Uint8Array, '传给 attachments 的是字节');
+  check(saved.length === 1 && saved[0].name === 'shot.png', '附件保留原文件名');
+  const content = captured.prompts[0].messages[0].content;
+  check(content.length === 2 && content[1].type === 'image', '图片作为 image 块跟着发出去', JSON.stringify(content.map((c) => c.type)));
+  check(content.length === 2 && content[1].attachment && content[1].attachment.attachmentId === 'att-1', 'image 块带的是附件引用');
+  check(content[0].text.includes('1 张图片'), '提示词里说明附了图片', content[0].text.slice(-80));
+  check(content[0].text.includes('只有图片'), '没有文字时说明只有图片', content[0].text);
+}
+
+/* 6. 模型不认图：直接说清楚，不去调模型 */
+{
+  const { captured } = makeCtx('{}', {
+    resolveModelInfo: async () => ({ inputModalities: ['text'] }),
+    attachments: { saveImage: async () => ({ attachmentId: 'x' }) },
+  });
+  const data = await post(captured.handler, {
+    text: '看看这张图',
+    provider: 'fake',
+    model: 'fake-model',
+    images: [{ mediaType: 'image/png', data: 'AAAA', name: 'a.png' }],
+  });
+  check(data.ok === false && data.reason === 'no-vision', '6 不认图的模型报 no-vision', JSON.stringify(data));
+  check(captured.prompts.length === 0, '6 没把请求发给模型');
+}
+
+/* 7. 旧版 DSH 没有 attachments 服务 */
+{
+  const { captured } = makeCtx('{}', { resolveModelInfo: async () => ({ inputModalities: ['text', 'image'] }) });
+  const data = await post(captured.handler, {
+    text: '看看这张图',
+    provider: 'fake',
+    model: 'fake-model',
+    images: [{ mediaType: 'image/png', data: 'AAAA' }],
+  });
+  check(data.ok === false && data.reason === 'no-attachments', '7 没有附件服务时报 no-attachments', JSON.stringify(data));
+}
+
+/* 8. 格式不支持 / 空图 */
+{
+  const { captured } = makeCtx('{}', {
+    resolveModelInfo: async () => ({ inputModalities: ['text', 'image'] }),
+    attachments: { saveImage: async () => ({ attachmentId: 'x' }) },
+  });
+  const bad = await post(captured.handler, {
+    text: 'x',
+    provider: 'fake',
+    model: 'fake-model',
+    images: [{ mediaType: 'image/tiff', data: 'AAAA' }],
+  });
+  check(bad.ok === false && bad.reason === 'bad-image', '8 不支持的图片格式报 bad-image', JSON.stringify(bad));
+  const empty = await post(captured.handler, {
+    text: 'x',
+    provider: 'fake',
+    model: 'fake-model',
+    images: [{ mediaType: 'image/png', data: '' }],
+  });
+  check(empty.ok === false && empty.reason === 'bad-image', '8 空图报 bad-image', JSON.stringify(empty));
+  const none = await post(captured.handler, { text: '', provider: 'fake', model: 'fake-model' });
+  check(none.ok === false && none.reason === 'empty', '8 没文字也没图仍然报 empty', JSON.stringify(none));
 }
 
 const failed = results.filter((r) => !r.ok);
