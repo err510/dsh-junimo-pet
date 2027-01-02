@@ -1576,9 +1576,10 @@ window.__ModuleLoader__.load({
         still: true,
         /* 漫游：静止关掉之后才会出现在菜单里，默认关 */
         roam: false,
-        talk: false,
-        /* 单会话例外：{ 会话 id: true/false }。没有条目的会话跟着 talk（全局）走 */
+        /* 播报开关按会话算：{ 会话 id: true }。没有条目的会话（含新会话）一律关 */
         talkBySession: {},
+        /* 便签一次最多贴几张图 */
+        noteMaxImages: 4,
         aiProvider: '',
         aiModel: '',
         /* 摘要保留：默认关，只留最新的一条；打开后按 keepCount 留几条 */
@@ -1608,8 +1609,11 @@ window.__ModuleLoader__.load({
           still: parsed.still !== false,
           roam: parsed.roam === true,
 
-          /* off unless the user turned it on AND picked a model */
-          talk: parsed.talk === true && Boolean(parsed.aiProvider) && Boolean(parsed.aiModel),
+          /* 每个会话各开各的；老版本那个全局 talk 不再用（新会话默认关） */
+          noteMaxImages:
+            typeof parsed.noteMaxImages === 'number' && parsed.noteMaxImages >= 1 && parsed.noteMaxImages <= 9
+              ? Math.round(parsed.noteMaxImages)
+              : base.noteMaxImages,
           talkBySession: (() => {
             const raw = parsed.talkBySession && typeof parsed.talkBySession === 'object' ? parsed.talkBySession : {};
             const out = {};
@@ -1691,10 +1695,12 @@ window.__ModuleLoader__.load({
         roam: '漫游',
         roamHint: '在屏幕范围内随机走动（提醒卡片出现时会停下）',
         talk: 'AI 播报',
-        talkAll: '全部会话',
-        follow: '跟随',
-        talkHereHint: '只对这个会话生效：点一下在 跟随 → 开 → 关 之间循环；「跟随」就是跟「全部会话」一致',
-        talkAllHint: '所有没有单独设过的会话都按这个来',
+        talkHint: '每个会话各开各的，新会话默认关',
+        talkNoSeat: '还不知道现在是哪个会话，先开一个会话再点',
+        noteImages: '便签图片',
+        noteImagesHint: '便签一次最多能贴几张图片',
+        view: '查看图片',
+        viewFit: '适应',
         model: '模型',
         none: '未选',
         loading: '正在读取模型列表…',
@@ -1731,10 +1737,12 @@ window.__ModuleLoader__.load({
         roam: 'Roam',
         roamHint: 'Wander around the screen (pauses while a reminder is up)',
         talk: 'AI recap',
-        talkAll: 'All sessions',
-        follow: 'follow',
-        talkHereHint: 'This session only: click to cycle follow → on → off; follow means whatever All sessions says',
-        talkAllHint: 'Applies to every session without its own setting',
+        talkHint: 'Each session has its own switch; new sessions start off',
+        talkNoSeat: 'No session known yet — open one first',
+        noteImages: 'Note images',
+        noteImagesHint: 'How many images a note can hold',
+        view: 'View image',
+        viewFit: 'Fit',
         model: 'Model',
         none: 'none',
         loading: 'Loading models…',
@@ -1847,13 +1855,11 @@ window.__ModuleLoader__.load({
       return bareId(a) === bareId(b);
     }
 
-    /* 播报开关：全局一个，单个会话可以有自己的例外。
-       例外表里没有这个会话，就跟着全局走 */
+    /* 播报开关按会话算：每个会话各开各的，没设过的（含新会话）一律关 */
     function talkOnFor(prefs, sessionId) {
       const key = sessionId == null ? '' : bareId(sessionId);
       const map = prefs && prefs.talkBySession && typeof prefs.talkBySession === 'object' ? prefs.talkBySession : null;
-      if (key && map && typeof map[key] === 'boolean') return map[key];
-      return Boolean(prefs && prefs.talk === true);
+      return Boolean(key && map && map[key] === true);
     }
 
     /* newest first; returns a fresh object, never mutates the old one */
@@ -2355,6 +2361,15 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
 .jp-note-img-x:hover{background:#f3dcae}
 .jp-note-img-count{font-size:.85em;color:#8a7a5a}
 .jp-note-imghint{flex:0 0 auto;font-size:.85em;color:#8a2f1c}
+.jp-view{position:fixed;left:0;top:0;right:0;bottom:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:16px;background:rgba(24,34,14,.72);overflow:hidden;pointer-events:auto}
+.jp-view-bar{display:flex;align-items:center;gap:3px;padding:3px 6px;background:#fdf3d8;border:2px solid #7a4a21;box-shadow:2px 2px 0 rgba(24,34,14,.35);color:#3a2418;font-family:'JunimoPixel',ui-monospace,SFMono-Regular,Menlo,"PingFang SC",monospace}
+.jp-view-btn{display:block;min-width:18px;height:18px;padding:0 4px;border:0;background:none;color:#3a2418;font:inherit;line-height:18px;text-align:center;cursor:pointer}
+.jp-view-btn:hover:not(:disabled){background:#dff0c4}
+.jp-view-btn:disabled{opacity:.3;cursor:default}
+.jp-view-count,.jp-view-zoom{min-width:36px;text-align:center;color:#5c7040}
+.jp-view-stage{position:relative;display:flex;align-items:center;justify-content:center;overflow:visible}
+.jp-view-pic{display:block;max-width:86vw;max-height:74vh;background:#fffdf6;border:2px solid #7a4a21;box-shadow:3px 3px 0 rgba(24,34,14,.35);cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.jp-view-pic:active{cursor:grabbing}
 .jp-note-text::placeholder{color:#a89878}
 .jp-note-actions{display:flex;gap:6px;flex:0 0 auto}
 .jp-note-btn{flex:1;padding:4px 6px;border:2px solid #7a4a21;background:#e8c98f;color:#3a2418;font:inherit;font-weight:600;cursor:pointer}
@@ -4720,66 +4735,38 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                       h('span', null, copy.roam),
                       h('span', { className: 'jp-menu-value' }, prefs.roam ? copy.on : copy.off),
                     ),
-                seatKey
-                  ? h(
-                      'button',
-                      {
-                        type: 'button',
-                        role: 'menuitemcheckbox',
-                        'aria-checked':
-                          typeof talkMap[seatKey] === 'boolean' ? (talkMap[seatKey] ? 'true' : 'false') : 'mixed',
-                        title: copy.talkHereHint,
-                        onClick: () => {
-                          const map = Object.assign({}, talkMap);
-                          const own = typeof map[seatKey] === 'boolean' ? map[seatKey] : null;
-                          /* 跟随 → 开 → 关 → 跟随 */
-                          if (own === null) {
-                            if (!prefs.aiProvider || !prefs.aiModel) {
-                              setPickerIntent('talk');
-                              setPickerOpen(true);
-                              return;
-                            }
-                            map[seatKey] = true;
-                          } else if (own === true) {
-                            map[seatKey] = false;
-                          } else {
-                            delete map[seatKey];
-                          }
-                          patchPrefs({ talkBySession: map });
-                        },
-                      },
-                      h('span', null, copy.talk),
-                      h(
-                        'span',
-                        { className: 'jp-menu-value' },
-                        typeof talkMap[seatKey] === 'boolean' ? (talkMap[seatKey] ? copy.on : copy.off) : copy.follow,
-                      ),
-                    )
-                  : null,
                 h(
                   'button',
                   {
                     type: 'button',
                     role: 'menuitemcheckbox',
-                    'aria-checked': prefs.talk ? 'true' : 'false',
-                    title: copy.talkAllHint,
+                    'aria-checked': seatKey && talkMap[seatKey] === true ? 'true' : 'false',
+                    title: seatKey ? copy.talkHint : copy.talkNoSeat,
+                    disabled: !seatKey,
                     onClick: () => {
-                      if (prefs.talk) {
-                        patchPrefs({ talk: false });
+                      if (!seatKey) return;
+                      const map = Object.assign({}, talkMap);
+                      if (map[seatKey] === true) {
+                        delete map[seatKey];
+                        patchPrefs({ talkBySession: map });
                         return;
                       }
-                      if (prefs.aiProvider && prefs.aiModel) {
-                        /* 已经选过模型：直接开，不再弹选择器 */
-                        patchPrefs({ talk: true });
+                      if (!prefs.aiProvider || !prefs.aiModel) {
+                        /* 还没选模型：先选一个，选完顺手给这个会话打开 */
+                        setPickerIntent('talk');
+                        setPickerOpen(true);
                         return;
                       }
-                      /* 还没有模型：先选一个，选完顺手打开播报 */
-                      setPickerIntent('talk');
-                      setPickerOpen(true);
+                      map[seatKey] = true;
+                      patchPrefs({ talkBySession: map });
                     },
                   },
-                  h('span', null, copy.talkAll),
-                  h('span', { className: 'jp-menu-value' }, prefs.talk ? copy.on : copy.off),
+                  h('span', null, copy.talk),
+                  h(
+                    'span',
+                    { className: 'jp-menu-value' },
+                    seatKey && talkMap[seatKey] === true ? copy.on : copy.off,
+                  ),
                 ),
                 aiOn && recapStatus()
                   ? h(
@@ -4905,6 +4892,42 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                   h('span', null, copy.note),
                 ),
                 h(
+                  'div',
+                  { className: 'jp-menu-step', title: copy.noteImagesHint },
+                  h('span', { className: 'jp-menu-step-label' }, copy.noteImages),
+                  h(
+                    'div',
+                    { className: 'jp-step' },
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        'data-jp-img-down': '',
+                        'aria-label': copy.noteImages + ' -',
+                        disabled: prefs.noteMaxImages <= 1,
+                        onClick: () => {
+                          patchPrefs({ noteMaxImages: Math.max(1, store.get().prefs.noteMaxImages - 1) });
+                        },
+                      },
+                      '−',
+                    ),
+                    h('span', { className: 'jp-step-value' }, String(prefs.noteMaxImages)),
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        'data-jp-img-up': '',
+                        'aria-label': copy.noteImages + ' +',
+                        disabled: prefs.noteMaxImages >= 9,
+                        onClick: () => {
+                          patchPrefs({ noteMaxImages: Math.min(9, store.get().prefs.noteMaxImages + 1) });
+                        },
+                      },
+                      '+',
+                    ),
+                  ),
+                ),
+                h(
                   'button',
                   {
                     type: 'button',
@@ -5004,11 +5027,10 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
                           onClick: () => {
                             if (pickerIntent === 'talk') {
                               const nextMap = Object.assign({}, talkMap);
-                              if (seatKey) delete nextMap[seatKey];
+                              if (seatKey) nextMap[seatKey] = true;
                               patchPrefs({
                                 aiProvider: item.provider,
                                 aiModel: item.model,
-                                talk: true,
                                 talkBySession: nextMap,
                               });
                             } else {
@@ -5027,6 +5049,7 @@ html[data-platform] body > [data-dsh-junimo-pet-overlay]{-webkit-app-region:no-d
           h(NotePanel, {
             open: noteOpen,
             onClose: () => setNoteOpen(false),
+            maxImages: prefs.noteMaxImages,
             fontPx: Math.max(11, Math.round(size * 0.13)),
             onHoverLeave: () => setHover(false),
             onPickModel: () => {
@@ -5403,7 +5426,8 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
       return new Date(at).toISOString();
     }
 
-    function NotePanel({ open, onClose, fontPx, onHoverLeave, onPickModel }) {
+    function NotePanel({ open, onClose, fontPx, onHoverLeave, onPickModel, maxImages }) {
+      const imageLimit = Math.max(1, Math.min(9, Number(maxImages) || NOTE_MAX_IMAGES));
       const [note, setNote] = React.useState(loadNote);
       const [busy, setBusy] = React.useState(false);
       const [error, setError] = React.useState('');
@@ -5428,6 +5452,10 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
       const [itemMenu, setItemMenu] = React.useState(null);
       const [copied, setCopied] = React.useState('');
       const [imageHint, setImageHint] = React.useState('');
+      /* 看大图：{ index, zoom, x, y }；点缩略图打开，能缩放、拖动、左右切换 */
+      const [viewer, setViewer] = React.useState(null);
+      const viewPicRef = React.useRef(null);
+      const viewPan = React.useRef(null);
       const [confirming, setConfirming] = React.useState('');
       const confirmTimer = React.useRef(0);
       const panelRef = React.useRef(null);
@@ -5459,9 +5487,9 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
       const addImages = (files) => {
         const list = Array.isArray(files) ? files.filter(Boolean) : [];
         if (!list.length) return;
-        const room = NOTE_MAX_IMAGES - (noteRef.current.images || []).length;
+        const room = imageLimit - (noteRef.current.images || []).length;
         if (room <= 0) {
-          setImageHint('最多放 ' + NOTE_MAX_IMAGES + ' 张图片，先删掉一张再粘');
+          setImageHint('最多放 ' + imageLimit + ' 张图片，先删掉一张再粘');
           return;
         }
         const take = list.slice(0, room);
@@ -5483,7 +5511,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
           const dropped = list.length - take.length;
           setImageHint(
             dropped > 0
-              ? '最多放 ' + NOTE_MAX_IMAGES + ' 张图片，多出来的没收'
+              ? '最多放 ' + imageLimit + ' 张图片，多出来的没收'
               : saved
                 ? ''
                 : '图片太大，存不进浏览器本地，关掉便签就没了',
@@ -5530,7 +5558,78 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
         noteRef.current = next;
         setNote(next);
         setImageHint(saveNote(next) ? '' : '存不进浏览器本地，刷新就没了');
+        setViewer((v) => {
+          if (!v) return v;
+          const list = next.images || [];
+          if (!list.length) return null;
+          return Object.assign({}, v, { index: Math.min(v.index, list.length - 1) });
+        });
       };
+
+      /* ---- 看大图 ---- */
+      const clampZoom = (z) => Math.min(8, Math.max(0.25, z));
+      const stepViewer = (dir) => {
+        setViewer((v) => {
+          if (!v) return v;
+          const list = noteRef.current.images || [];
+          if (list.length < 2) return v;
+          const next = (v.index + dir + list.length) % list.length;
+          return { index: next, zoom: 1, x: 0, y: 0 };
+        });
+      };
+      const zoomViewer = (factor) => {
+        setViewer((v) => (v ? Object.assign({}, v, { zoom: clampZoom(v.zoom * factor) }) : v));
+      };
+      const startViewPan = (event) => {
+        if (!viewer) return;
+        if (event.button != null && event.button !== 0) return;
+        viewPan.current = { x: event.clientX, y: event.clientY, ox: viewer.x, oy: viewer.y };
+        if (typeof event.preventDefault === 'function') event.preventDefault();
+        if (typeof event.currentTarget.setPointerCapture === 'function') {
+          try {
+            event.currentTarget.setPointerCapture(event.pointerId);
+          } catch (error) {
+            /* ignore */
+          }
+        }
+      };
+      const moveViewPan = (event) => {
+        const start = viewPan.current;
+        if (!start) return;
+        setViewer((v) =>
+          v ? Object.assign({}, v, { x: start.ox + (event.clientX - start.x), y: start.oy + (event.clientY - start.y) }) : v,
+        );
+      };
+      const endViewPan = () => {
+        viewPan.current = null;
+      };
+
+      /* 滚轮缩放：React 的 wheel 是被动监听，拦不住页面滚动，所以挂原生监听 */
+      React.useEffect(() => {
+        if (!viewer) return undefined;
+        const node = viewPicRef.current;
+        if (!node || typeof node.addEventListener !== 'function') return undefined;
+        const onWheel = (event) => {
+          if (typeof event.preventDefault === 'function') event.preventDefault();
+          const factor = event.deltaY < 0 ? 1.2 : 1 / 1.2;
+          setViewer((v) => (v ? Object.assign({}, v, { zoom: clampZoom(v.zoom * factor) }) : v));
+        };
+        node.addEventListener('wheel', onWheel, { passive: false });
+        return () => node.removeEventListener('wheel', onWheel);
+      }, [viewer ? viewer.index : -1]);
+
+      /* 键盘：← → 换图，Esc 关掉 */
+      React.useEffect(() => {
+        if (!viewer) return undefined;
+        const onKey = (event) => {
+          const key = event && event.key;
+          if (key === 'Escape') setViewer(null);
+          else if (key === 'ArrowLeft') stepViewer(-1);
+          else if (key === 'ArrowRight') stepViewer(1);
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+      }, [viewer ? viewer.index : -1, viewer ? true : false]);
 
       /* 粘贴：剪贴板里有图片就收下（纯文字照常粘） */
       const onPasteImages = (event) => {
@@ -6223,7 +6322,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
           : h(
               'div',
               { className: 'jp-note-imgs' },
-              (note.images || []).map((img) =>
+              (note.images || []).map((img, index) =>
                 h(
                   'span',
                   { key: img.id, className: 'jp-note-img' },
@@ -6232,6 +6331,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
                     src: img.data,
                     alt: img.name || '图片',
                     title: img.name || '图片',
+                    onClick: () => setViewer({ index, zoom: 1, x: 0, y: 0 }),
                   }),
                   h(
                     'button',
@@ -6246,7 +6346,7 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
                   ),
                 ),
               ),
-              h('span', { className: 'jp-note-img-count' }, (note.images || []).length + '/' + NOTE_MAX_IMAGES),
+              h('span', { className: 'jp-note-img-count' }, (note.images || []).length + '/' + imageLimit),
             ),
         imageHint
           ? h('div', { className: 'jp-note-imghint' }, imageHint)
@@ -6442,6 +6542,111 @@ const NOTE_COLLAPSED = { panel: false, todos: false, notes: false };
               itemMenu.kind === 'todo'
                 ? h('button', { type: 'button', onClick: () => startEdit('todo', null) }, '添加')
                 : null,
+            )
+          : null,
+        viewer && (note.images || [])[viewer.index]
+          ? h(
+              'div',
+              {
+                className: 'jp-view',
+                'data-jp-view': '',
+                onPointerDown: (e) => e.stopPropagation(),
+                onContextMenu: (e) => e.preventDefault(),
+                onClick: (e) => {
+                  if (e.target === e.currentTarget) setViewer(null);
+                },
+              },
+              h(
+                'div',
+                { className: 'jp-view-bar' },
+                h('span', { className: 'jp-view-count' }, viewer.index + 1 + ' / ' + (note.images || []).length),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'jp-view-btn',
+                    'data-jp-view-prev': '',
+                    'aria-label': '上一张',
+                    disabled: (note.images || []).length < 2,
+                    onClick: () => stepViewer(-1),
+                  },
+                  '‹',
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'jp-view-btn',
+                    'data-jp-view-next': '',
+                    'aria-label': '下一张',
+                    disabled: (note.images || []).length < 2,
+                    onClick: () => stepViewer(1),
+                  },
+                  '›',
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'jp-view-btn',
+                    'data-jp-view-out': '',
+                    'aria-label': '缩小',
+                    onClick: () => zoomViewer(1 / 1.25),
+                  },
+                  '−',
+                ),
+                h('span', { className: 'jp-view-zoom' }, Math.round(viewer.zoom * 100) + '%'),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'jp-view-btn',
+                    'data-jp-view-in': '',
+                    'aria-label': '放大',
+                    onClick: () => zoomViewer(1.25),
+                  },
+                  '+',
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'jp-view-btn',
+                    'data-jp-view-fit': '',
+                    onClick: () => setViewer((v) => (v ? Object.assign({}, v, { zoom: 1, x: 0, y: 0 }) : v)),
+                  },
+                  '适应',
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'jp-view-btn',
+                    'data-jp-view-close': '',
+                    'aria-label': '关闭',
+                    onClick: () => setViewer(null),
+                  },
+                  '×',
+                ),
+              ),
+              h(
+                'div',
+                { className: 'jp-view-stage' },
+                h('img', {
+                  className: 'jp-view-pic',
+                  ref: viewPicRef,
+                  src: (note.images || [])[viewer.index].data,
+                  alt: (note.images || [])[viewer.index].name || '图片',
+                  draggable: false,
+                  style: {
+                    transform: 'translate(' + viewer.x + 'px,' + viewer.y + 'px) scale(' + viewer.zoom + ')',
+                  },
+                  onPointerDown: startViewPan,
+                  onPointerMove: moveViewPan,
+                  onPointerUp: endViewPan,
+                  onPointerCancel: endViewPan,
+                }),
+              ),
             )
           : null,
         panelCollapsed

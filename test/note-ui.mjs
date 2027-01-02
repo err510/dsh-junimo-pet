@@ -129,7 +129,7 @@ let loaderDef = null;
 win.__ModuleLoader__ = { load: (def) => { loaderDef = def; } };
 win.localStorage.setItem(
   'dsh-junimo-pet:v1',
-  JSON.stringify({ talk: true, aiProvider: 'p', aiModel: 'm', size: 96, keep: true, keepCount: 6 }),
+  JSON.stringify({ talkBySession: { 'sess-hover': true }, aiProvider: 'p', aiModel: 'm', size: 96, keep: true, keepCount: 6 }),
 );
 new Function('window', 'document', 'localStorage', SRC)(win, win.document, win.localStorage);
 
@@ -160,6 +160,31 @@ const click = async (el) => {
   await flush();
 };
 const byText = (tag, text) => [...document.querySelectorAll(tag)].find((el) => (el.textContent || '').trim() === text);
+/* 播报按会话开关：给指定会话（默认当前座位）开上 */
+const talkFor = (sessionId) => {
+  const hooks = win.__junimoTestHooks;
+  const id = sessionId || (hooks && hooks.peek ? hooks.peek().seatId : '');
+  return { talkBySession: { [String(id || '').replace(/^session-/, '')]: true } };
+};
+
+/* 播报现在是按会话开关的：测试里塞一条摘要时，顺手把这个会话的播报打开，
+   免得每个用例都自己写一遍 talkBySession（真有开关语义的用例走 prefs 不走这里） */
+{
+  const hooks = win.__junimoTestHooks;
+  if (hooks && typeof hooks.putRecap === 'function') {
+    const rawPutRecap = hooks.putRecap.bind(hooks);
+    hooks.putRecap = (id, entry) => {
+      const current = hooks.peek();
+      const key = String(id || '').replace(/^session-/, '');
+      const map = Object.assign({}, (current.prefs && current.prefs.talkBySession) || {});
+      if (map[key] !== true) {
+        map[key] = true;
+        hooks.put({ prefs: Object.assign({}, current.prefs, { talkBySession: map }) });
+      }
+      return rawPutRecap(id, entry);
+    };
+  }
+}
 
 const root = ReactDOMClient.createRoot(document.getElementById('app'));
 /* 重挂载测试会换一个 root，后面的测试要能卸掉当前那个 */
@@ -1299,12 +1324,13 @@ await flush();
   const menuBtn = (label) =>
     [...document.querySelectorAll('.jp-menu button')].find((b) => b.textContent.trim().startsWith(label));
 
+  /* 播报按会话开关：先把这个会话清成关 */
+  const T19 = win.__junimoTestHooks;
+  T19.put({ prefs: Object.assign({}, T19.peek().prefs, { talkBySession: {} }), seatId: 'sess-19' });
+  await flush(80);
   await openMenu();
-  if (prefsNow().talk) {
-    await click(menuBtn('全部会话'));
-    await flush(80);
-  }
-  check(prefsNow().talk !== true, '19 起点：播报是关的');
+  const talkRow = () => menuBtn('AI 播报');
+  check(Boolean(talkRow()) && talkRow().textContent.includes('关'), '19 新会话默认关', talkRow() && talkRow().textContent);
 
   /* 从「模型」里选一个：不该顺手把播报打开 */
   await click(menuBtn('模型'));
@@ -1313,20 +1339,20 @@ await flush();
   check(Boolean(item), '19 选择器里有模型');
   if (item) await click(item);
   await flush(120);
-  check(prefsNow().talk !== true, '选模型不会顺手打开 AI 播报', JSON.stringify(prefsNow()));
+  check(!prefsNow().talkBySession || prefsNow().talkBySession['sess-19'] !== true, '选模型不会顺手打开 AI 播报', JSON.stringify(prefsNow().talkBySession));
   check(prefsNow().aiModel === 'm1', '模型已切换', String(prefsNow().aiModel));
 
-  /* 「全部会话」那一行：已经有模型就直接开，不再弹选择器 */
+  /* 已经有模型：点一下直接开，只开这个会话 */
   await openMenu();
-  await click(menuBtn('全部会话'));
+  await click(talkRow());
   await flush(120);
-  check(prefsNow().talk === true, '点播报直接打开', JSON.stringify(prefsNow()));
+  check(prefsNow().talkBySession && prefsNow().talkBySession['sess-19'] === true, '点播报直接打开（只开这个会话）', JSON.stringify(prefsNow().talkBySession));
   check(!document.querySelector('.jp-picker'), '没有弹选择器');
 
   await openMenu();
-  await click(menuBtn('全部会话'));
+  await click(talkRow());
   await flush(80);
-  check(prefsNow().talk !== true, '再点一次关掉播报');
+  check(!prefsNow().talkBySession || prefsNow().talkBySession['sess-19'] !== true, '再点一次关掉播报');
 
   /* 没选模型时：便签给「去选模型」按钮，点了能直接打开选择器。
      便签面板是在打开时从 localStorage 读 prefs 的，所以先关掉、改存储、再打开 */
@@ -1338,7 +1364,7 @@ await flush();
   const beforeRaw = win.localStorage.getItem('dsh-junimo-pet:v1');
   /* 插件会把 store 里的 prefs 写回 localStorage（卡片/便签的开合状态），
      所以清模型必须两处一起清，否则会被写回去 */
-  const cleared = Object.assign({}, prefsNow(), { aiProvider: '', aiModel: '', talk: false });
+  const cleared = Object.assign({}, prefsNow(), { aiProvider: '', aiModel: '', talkBySession: {} });
   win.localStorage.setItem('dsh-junimo-pet:v1', JSON.stringify(cleared));
   win.__junimoTestHooks.put({ prefs: Object.assign({}, win.__junimoTestHooks.peek().prefs, { aiProvider: '', aiModel: '' }) });
   await openMenu();
@@ -1407,7 +1433,7 @@ await flush();
 
   const base = Date.now();
   /* 摘要卡片要用 AI：前面的用例可能把播报关掉了 */
-  hooks.put({ prefs: Object.assign({}, hooks.peek().prefs, { talk: true, aiProvider: 'p', aiModel: 'm' }) });
+  hooks.put({ prefs: Object.assign({}, hooks.peek().prefs, talkFor('sess-a'), { aiProvider: 'p', aiModel: 'm' }) });
   hooks.put({ seatId: 'sess-a', recaps: {}, dialog: null });
   hooks.putRecap('sess-a', { at: base, title: '会话 A', line: '测试全过了', points: ['P1', 'P2'] });
   hooks.put({ pinnedUntil: base + 60_000, dismissedAt: 0, closedAt: 0 });
@@ -1775,8 +1801,8 @@ await flush();
     }
     return realFetch(url, init);
   };
-  setPrefs({ talk: true });
-  T.put({ traceAskAt: 0, recapError: null });
+  setPrefs(talkFor('sess-r'));
+  T.put({ seatId: 'sess-r', traceAskAt: 0, recapError: null });
   T.askRecap('sess-r', '会话 R');
   await flush(120);
   check(T.peek().traceAskAt > 0, '27 请求发出后进入等待中', T.peek().traceAskAt);
@@ -1808,6 +1834,7 @@ await flush();
     return realFetch(url, init);
   };
   T.put({ seatId: 'sess-s', recaps: {}, dialog: null, pinnedUntil: Date.now() + 60_000, dismissedAt: 0, closedAt: 0 });
+  setPrefs(talkFor('sess-s'));
   await flush(60);
   T.askRecap('sess-s', '会话 S');
   await flush(200);
@@ -1956,7 +1983,7 @@ await flush();
   }
 
   /* 29 状态块里的动作按钮：结构上属于状态块，不是菜单里另起一行 */
-  setPrefs({ talk: true });
+  setPrefs(talkFor());
   T.put({ traceAskAt: Date.now(), recapError: null });
   await openPetMenu();
   const statusBlock = document.querySelector('.jp-recap-status');
@@ -2781,7 +2808,7 @@ await flush();
   };
   T.put({
     prefs: Object.assign({}, T.peek().prefs, {
-      talk: true,
+      talkBySession: { 'sess-follow': true },
       aiProvider: 'p',
       aiModel: 'm',
       roam: false,
@@ -2843,7 +2870,7 @@ await flush();
     prefs: Object.assign({}, T0.peek().prefs, {
       roam: false,
       still: true,
-      talk: true,
+      talkBySession: { 'sess-boot': true },
       aiProvider: 'p',
       aiModel: 'm',
       size: 96,
@@ -2904,7 +2931,7 @@ await flush();
     noteOpen: true,
     roam: false,
     still: true,
-    talk: true,
+    talkBySession: { 'sess-keep': true },
     aiProvider: 'p',
     aiModel: 'm',
   });
@@ -3039,7 +3066,7 @@ await flush();
     prefs: Object.assign({}, T.peek().prefs, {
       roam: false,
       still: true,
-      talk: true,
+      talkBySession: { 'sess-corner': true },
       aiProvider: 'p',
       aiModel: 'm',
       noteOpen: false,
@@ -3095,7 +3122,7 @@ await flush();
   await flush(260);
   const back = cardAt();
   check(back.left === 0 && back.top === 648, '37 重启后卡片回到左下角', JSON.stringify([back.left, back.top]));
-  T.put({ prefs: Object.assign({}, win.__junimoTestHooks.peek().prefs, { talk: false }) });
+  T.put({ prefs: Object.assign({}, win.__junimoTestHooks.peek().prefs, { talkBySession: {} }) });
 }
 
 /* 38 会话状态改从宿主 /status 取：running → idle 要叫一声，并去要摘要
@@ -3127,7 +3154,7 @@ await flush();
     return realFetch(url, init);
   };
   T.put({
-    prefs: Object.assign({}, T.peek().prefs, { talk: true }),
+    prefs: Object.assign({}, T.peek().prefs, { talkBySession: { 'sess-h': true } }),
     seatId: 'sess-h',
     recaps: {},
     dialog: null,
@@ -3148,7 +3175,7 @@ await flush();
   globalThis.fetch = realFetch;
 }
 
-/* 39 AI 播报分会话：全局一个开关，单个会话可以有自己的例外 */
+/* 39 AI 播报按会话开关：每个会话各开各的，新会话默认关 */
 {
   const T = win.__junimoTestHooks;
   const realFetch = globalThis.fetch;
@@ -3181,9 +3208,9 @@ await flush();
     return realFetch(url, init);
   };
 
-  const settle = async (prefs) => {
+  const settle = async (bySession) => {
     T.put({
-      prefs: Object.assign({}, T.peek().prefs, { aiProvider: 'p', aiModel: 'm' }, prefs),
+      prefs: Object.assign({}, T.peek().prefs, { aiProvider: 'p', aiModel: 'm', talkBySession: bySession }),
       seatId: 'sess-a',
       recaps: {},
       dialog: null,
@@ -3199,19 +3226,19 @@ await flush();
     await flush(3600);
   };
 
-  /* 全局开、A 单独关掉 → 只有 B 去要摘要 */
+  /* 只开了 A → 只有 A 去要摘要 */
   summaryFor.length = 0;
-  await settle({ talk: true, talkBySession: { 'sess-a': false } });
-  check(summaryFor.indexOf('sess-a') < 0, '39 本会话关掉就不发摘要请求', JSON.stringify(summaryFor));
-  check(summaryFor.indexOf('sess-b') >= 0, '39 别的会话照旧播报', JSON.stringify(summaryFor));
+  await settle({ 'sess-a': true });
+  check(summaryFor.indexOf('sess-a') >= 0, '39 开了的会话才播报', JSON.stringify(summaryFor));
+  check(summaryFor.indexOf('sess-b') < 0, '39 没设过的会话不播报（新会话默认关）', JSON.stringify(summaryFor));
 
-  /* 全局关、B 单独打开 → 只有 B 去要摘要 */
+  /* 只开了 B → 只有 B 去要摘要 */
   summaryFor.length = 0;
-  await settle({ talk: false, talkBySession: { 'sess-b': true } });
-  check(summaryFor.indexOf('sess-b') >= 0, '39 全局关着也能单独给某个会话打开', JSON.stringify(summaryFor));
-  check(summaryFor.indexOf('sess-a') < 0, '39 没单独开的会话仍然不播报', JSON.stringify(summaryFor));
+  await settle({ 'sess-b': true });
+  check(summaryFor.indexOf('sess-b') >= 0, '39 另一个会话单独打开也生效', JSON.stringify(summaryFor));
+  check(summaryFor.indexOf('sess-a') < 0, '39 关着的会话不发摘要请求', JSON.stringify(summaryFor));
 
-  /* 菜单里那一行：跟随 → 开 → 关 → 跟随 */
+  /* 菜单里那一行：只开关当前会话 */
   const prefsNow = () => JSON.parse(win.localStorage.getItem('dsh-junimo-pet:v1') || '{}');
   const openMenu = async () => {
     if (document.querySelector('.jp-menu')) return;
@@ -3224,24 +3251,20 @@ await flush();
   };
   const row = (label) =>
     [...document.querySelectorAll('.jp-menu button')].find((b) => b.textContent.trim().startsWith(label));
-  T.put({ prefs: Object.assign({}, T.peek().prefs, { talk: true, talkBySession: {} }), seatId: 'sess-a' });
+  T.put({ prefs: Object.assign({}, T.peek().prefs, { talkBySession: {} }), seatId: 'sess-a' });
   await flush(60);
   await openMenu();
   const here = row('AI 播报');
-  check(Boolean(here) && here.textContent.includes('跟随'), '39 例外表为空时显示「跟随」', here && here.textContent);
-  check(Boolean(row('全部会话')), '39 菜单里有「全部会话」这一行');
+  check(Boolean(here) && here.textContent.includes('关'), '39 没设过的会话显示关', here && here.textContent);
+  check(!row('全部会话'), '39 菜单里没有「全部会话」这一行');
   if (here) await click(row('AI 播报'));
   await flush(60);
-  check(prefsNow().talkBySession && prefsNow().talkBySession['sess-a'] === true, '39 点一下 → 本会话开', JSON.stringify(prefsNow().talkBySession));
+  check(prefsNow().talkBySession && prefsNow().talkBySession['sess-a'] === true, '39 点一下 → 这个会话开', JSON.stringify(prefsNow().talkBySession));
+  check(!('sess-b' in (prefsNow().talkBySession || {})), '39 点一个会话不会连带别的会话', JSON.stringify(prefsNow().talkBySession));
   await openMenu();
   if (row('AI 播报')) await click(row('AI 播报'));
   await flush(60);
-  check(prefsNow().talkBySession && prefsNow().talkBySession['sess-a'] === false, '39 再点一下 → 本会话关', JSON.stringify(prefsNow().talkBySession));
-  await openMenu();
-  if (row('AI 播报')) await click(row('AI 播报'));
-  await flush(60);
-  check(!prefsNow().talkBySession || !('sess-a' in prefsNow().talkBySession), '39 第三次点回「跟随」，例外删掉', JSON.stringify(prefsNow().talkBySession));
-  check(prefsNow().talk === true, '39 点本会话那一行不动全局开关', JSON.stringify(prefsNow()));
+  check(!prefsNow().talkBySession || prefsNow().talkBySession['sess-a'] !== true, '39 再点一下 → 这个会话关', JSON.stringify(prefsNow().talkBySession));
   globalThis.fetch = realFetch;
 }
 
@@ -3347,8 +3370,111 @@ await flush();
   const hint = document.querySelector('.jp-note-imghint');
   check(Boolean(hint), '40 超出的图片给出提示', hint ? hint.textContent : 'none');
 
+  /* 上限可以在右键菜单里调（便签选项下面那一行） */
+  const openPetMenu = async () => {
+    if (document.querySelector('.jp-menu')) return;
+    await act(async () => {
+      document.querySelector('.jp-pet').dispatchEvent(
+        new win.MouseEvent('contextmenu', { bubbles: true, clientX: 400, clientY: 300 }),
+      );
+    });
+    await flush(80);
+  };
+  await openPetMenu();
+  const imgRow = [...document.querySelectorAll('.jp-menu .jp-menu-step-label')].find((el) => el.textContent.trim() === '便签图片');
+  check(Boolean(imgRow), '40 菜单里有「便签图片」这一行');
+  const upBtn = document.querySelector('[data-jp-img-up]');
+  check(Boolean(upBtn), '40 有「+」步进按钮');
+  if (upBtn) await click(upBtn);
+  await flush(80);
+  check(T.peek().prefs.noteMaxImages === 5, '40 点「+」把上限加到 5', String(T.peek().prefs.noteMaxImages));
+  const downBtn = document.querySelector('[data-jp-img-down]');
+  if (downBtn) await click(downBtn);
+  await flush(80);
+  if (downBtn) await click(document.querySelector('[data-jp-img-down]'));
+  await flush(80);
+  check(T.peek().prefs.noteMaxImages === 3, '40 点「−」把上限减到 3', String(T.peek().prefs.noteMaxImages));
+  document.body.dispatchEvent(new win.MouseEvent('pointerdown', { bubbles: true }));
+  await flush(60);
+
   /* 复原 */
   win.localStorage.setItem('dsh-junimo-pet:note:v1', JSON.stringify(Object.assign({}, noteStored(), { images: [] })));
+}
+
+/* 41 缩略图点开看大图：缩放、左右切换、Esc 关掉 */
+{
+  const T = win.__junimoTestHooks;
+  T.put({ prefs: Object.assign({}, T.peek().prefs, { noteMaxImages: 4 }) });
+  const clearImages = async () => {
+    for (let i = 0; i < 10; i += 1) {
+      const x = document.querySelector('.jp-note-img-x');
+      if (!x) break;
+      await click(x);
+      await flush(60);
+    }
+  };
+  await clearImages();
+  const paste = async (count, name) => {
+    const files = [];
+    for (let i = 0; i < count; i += 1) {
+      files.push(new win.File([new win.Uint8Array([137, 80, 78, 71, i])], name || 'pic.png', { type: 'image/png' }));
+    }
+    const box = document.querySelector('.jp-note-text');
+    const evt = new win.Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(evt, 'clipboardData', {
+      value: {
+        items: files.map((file) => ({ kind: 'file', type: 'image/png', getAsFile: () => file })),
+        files,
+      },
+    });
+    await act(async () => {
+      box.dispatchEvent(evt);
+    });
+    await flush(200);
+  };
+  await paste(2, 'two.png');
+  const pics = [...document.querySelectorAll('.jp-note-img-pic')];
+  check(pics.length === 2, '41 先粘两张图', String(pics.length));
+  await click(pics[0]);
+  await flush(120);
+  const view = () => document.querySelector('.jp-view');
+  const viewText = (sel) => {
+    const el = document.querySelector(sel);
+    return el ? el.textContent : '';
+  };
+  check(Boolean(view()), '41 点缩略图打开大图');
+  check(viewText('.jp-view-count') === '1 / 2', '41 大图上显示第几张', viewText('.jp-view-count'));
+  const nextBtn = document.querySelector('[data-jp-view-next]');
+  if (nextBtn) await click(nextBtn);
+  await flush(80);
+  check(viewText('.jp-view-count') === '2 / 2', '41 点「下一张」切到第二张', viewText('.jp-view-count'));
+  const srcAt2 = document.querySelector('.jp-view-pic').getAttribute('src');
+  const prevBtn = document.querySelector('[data-jp-view-prev]');
+  if (prevBtn) await click(prevBtn);
+  await flush(80);
+  check(viewText('.jp-view-count') === '1 / 2', '41 点「上一张」切回第一张', viewText('.jp-view-count'));
+  check(document.querySelector('.jp-view-pic').getAttribute('src') !== srcAt2, '41 换图时换的是真的那张图');
+  const zoomIn = document.querySelector('[data-jp-view-in]');
+  if (zoomIn) await click(zoomIn);
+  await flush(80);
+  check(viewText('.jp-view-zoom') === '125%', '41 点「+」放大到 125%', viewText('.jp-view-zoom'));
+  const fit = document.querySelector('[data-jp-view-fit]');
+  if (fit) await click(fit);
+  await flush(80);
+  check(viewText('.jp-view-zoom') === '100%', '41 点「适应」回到 100%', viewText('.jp-view-zoom'));
+  await act(async () => {
+    win.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape' }));
+  });
+  await flush(80);
+  check(!view(), '41 按 Esc 关掉大图');
+  await click(document.querySelectorAll('.jp-note-img-pic')[0]);
+  await flush(100);
+  check(Boolean(view()), '41 还能再打开');
+  const closeBtn = document.querySelector('[data-jp-view-close]');
+  if (closeBtn) await click(closeBtn);
+  await flush(80);
+  check(!view(), '41 点「×」关掉大图');
+  await clearImages();
 }
 
 const failed = results.filter((r) => !r.ok);

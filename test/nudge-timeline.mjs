@@ -506,7 +506,7 @@ const check = (name, cond, detail) => { console.log((cond ? 'PASS  ' : 'FAIL  ')
 
 /* ---- 场景 10：开了播报且选了模型才会请求 ---- */
 {
-  const app = await boot({ muted: false, size: 96, x: null, y: null, mood: false, talk: true, aiProvider: 'qqq-wb', aiModel: 'cn:hy4flash-free' });
+  const app = await boot({ muted: false, size: 96, x: null, y: null, mood: false, talkBySession: { s1: true }, aiProvider: 'qqq-wb', aiModel: 'cn:hy4flash-free' });
   app.setRunning(new Map([['s1', { running: true }]]));
   app.list.set({ ids: ['s1'], byId: { s1: { title: '祝尼魔插件' } } });
   app.gesture();
